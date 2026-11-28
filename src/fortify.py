@@ -1766,6 +1766,62 @@ def plan_state_contract() -> dict:
     }
 
 
+# ---------------------------------------------------------------- C2-RT (28 Nov 2026): the recovery-aligned reward
+#
+# Queue row C2-RT; ledger §461 (TRACE) measured the object. Every flag below is new and default off: with all of them
+# unset the trainer's draws, plans, updates, records, log lines and checkpoints, and the frozen agent's plan, are those
+# of tree_v42 with HEAD's trainer, to the bit (``tests/test_c2_probe_reward.py``).
+#
+#   SPECTRA_PLAN_PROXY=pr<S>              the reward is the val read after the first S SGD steps of the gentle 2-epoch
+#                                         recovery on the real cut (plan_agent.NetInstance.probe_reward); the plan
+#                                         trainer's grammar only (plan_agent.parse_proxy(..., pr=True))
+#   SPECTRA_PLAN_PR_LR=lr                 the constant lr of those steps (0.01); with S it is named after ``| av2:`` in
+#                                         the trainer's opening line and written to every checkpoint (``pr_steps``,
+#                                         ``pr_lr``), so a chained job under another proxy, S or lr is refused
+#   SPECTRA_PLAN_PR_GRAPH=1               those steps replay the forward and backward as CUDA graphs (speed only)
+#   SPECTRA_PLAN_AGENT_WEIGHTS=ema|last   an evaluation refuses a plan-agent checkpoint that holds the other weights
+#
+# ``SPECTRA_SENS_BN_RECAL`` needs nothing new for the trainer: every measurement it makes goes through
+# ``group_sensitivity.group_sensitivity``, which reads the flag (the states' sensitivity columns through
+# ``NetworkEnv._group_sensitivity_features`` -> ``layer_features``; the residual's prior and the menu's sens and
+# sens_cost rules through ``NetInstance.from_env``; the menu's sens_thresh rule through ``alloc_walk.curve_probes``),
+# and ``plan_state_contract`` above already records its value.
+
+
+def plan_pr_lr() -> float:
+    """``SPECTRA_PLAN_PR_LR`` (0.01): the learning rate of the ``pr<S>`` reward's S SGD steps
+    (``plan_agent.NetInstance.probe_reward``), constant over them: the peak of the 2-epoch recovery whose cosine steps
+    once per epoch, so every step of its first epoch runs at it (ledger §461). A finite number above 0."""
+    return _plan_number("SPECTRA_PLAN_PR_LR", 0.01, 0.0, float("inf"), low_open=True)
+
+
+def plan_pr_graph() -> bool:
+    """``SPECTRA_PLAN_PR_GRAPH=1`` (default off): the ``pr<S>`` reward's steps replay each plan's forward and backward
+    as CUDA graphs (``ClassificationHandler.train_model(cuda_graph=True)``, as the final recovery does under
+    ``SPECTRA_EVAL_FINAL_FT_CUDA_GRAPH``): the same recipe and arithmetic, one capture per plan. Speed only, so it is
+    named in the trainer's opening line and not written to the checkpoints (a chained job may change it). Eager, with
+    the handler's own line, wherever ``cuda_graph_blocker`` says a graph cannot apply (no CUDA device among them)."""
+    return _flag("SPECTRA_PLAN_PR_GRAPH")
+
+
+PLAN_AGENT_WEIGHTS = ("ema", "last")
+
+
+def plan_agent_weights() -> Optional[str]:
+    """``SPECTRA_PLAN_AGENT_WEIGHTS`` (default unset = None: nothing is checked, as before): ``ema`` | ``last``, the
+    weights an evaluation expects in the checkpoint ``SPECTRA_PLAN_AGENT`` names. ``ema`` = the averaged weights a
+    trainer under ``SPECTRA_PLAN_EMA`` saves beside its last iterate (``policy_ema_latest.pt`` / ``policy_ema_it<N>.pt``,
+    ``weights="ema"`` in the blob); ``last`` = a last iterate. ``plan_agent.plan_for_env`` refuses the other kind
+    before anything is measured and prints one line naming the weights it loaded. The flag picks no file: the
+    checkpoint is still the one ``SPECTRA_PLAN_AGENT`` names."""
+    raw = os.environ.get("SPECTRA_PLAN_AGENT_WEIGHTS", "").strip().lower()
+    if not raw:
+        return None
+    if raw not in PLAN_AGENT_WEIGHTS:
+        raise ValueError(f"SPECTRA_PLAN_AGENT_WEIGHTS={raw!r}: expected one of {PLAN_AGENT_WEIGHTS}")
+    return raw
+
+
 def entropy_anneal_horizon() -> int:
     return max(1, int(os.environ.get("SPECTRA_ENTROPY_ANNEAL_HORIZON", "100")))
 

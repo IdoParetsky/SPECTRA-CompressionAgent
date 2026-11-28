@@ -90,6 +90,18 @@ replay minibatches of BATCH buffered targets, scored by the current policy, draw
 it and its generator under ``av2["exit"]``. Refused (ValueError, before any origin is read): a malformed spec, and EXIT
 with SPLIT, MIRROR, ADV, GNORM, MENU_SIGMA_ANNEAL or FS_GUARD. With it unset the loop is the loop of the blob
 eaaf874e (``tests/test_exit.py``).
+
+C2-RT (28 Nov 2026, queue row C2-RT; default off, the block in ``src/fortify.py``): PROXY also takes ``pr<S>``, the
+recovery-aligned reward of ledger §461 (``plan_agent.NetInstance.probe_reward``): each plan cut for real and recovered
+for exactly S SGD steps at the constant lr PR_LR (0.01) with the final recovery's recipe, on S batches of 256 of the
+final recovery's augmented loader drawn once per instance (so its K plans, its mean plan and its references share the
+images, crops and flips), then read on the val half. S above one epoch of a network's loader is refused when that
+network's origin is read (its cosine would move the lr), one ``[plan] pr check`` line follows the origins, and the
+reward's recipe is printed once per job (``[plan] pr recipe``) and kept in the checkpoints as ``recipe_line``. With the
+proxy on, ``pr_steps`` and ``pr_lr`` are named after ``| av2:`` and written to every checkpoint, so a chained job under
+another proxy, another S or another lr is refused (``check_resume``); PR_GRAPH (the steps as CUDA graphs, speed only) is
+named there but not written. PR_LR or PR_GRAPH without a ``pr<S>`` proxy is refused before any origin is read. With the
+proxy another name the loop is the loop of the blob 878dc847 (``tests/test_c2_probe_reward.py``).
 """
 
 import json
@@ -157,7 +169,7 @@ def config() -> Config:
         max_minutes=float(_env("MAX_MINUTES", "0")),
         summary_kappas=tuple(float(v) for v in _env("SUMMARY_KAPPAS", "0.4,0.6,0.8").split(",") if v.strip()),
         budget=_env("BUDGET", "params").lower())
-    plan_agent.parse_proxy(cfg.proxy, ce=True)  # AGENT-V2: cutce / bnce<N> too; every other name as before
+    plan_agent.parse_proxy(cfg.proxy, ce=True, pr=True)  # AGENT-V2: cutce / bnce<N> too; C2-RT: pr<S>; the rest as before
     if cfg.tokens not in plan_agent.TOKEN_KINDS:
         raise ValueError(f"SPECTRA_PLAN_TOKENS={cfg.tokens!r}; expected one of {plan_agent.TOKEN_KINDS}")
     if cfg.budget not in plan_agent.BUDGETS + ("mixed",):
@@ -464,7 +476,7 @@ def summary(policy, instances, cfg, log, floor=1, res=None, zmax=0.0, menu=None,
 
 AV2_ORDER = ("adv", "mirror", "split", "gnorm", "ema", "lr_schedule", "menu_bound", "menu_entropy", "menu_kappa",
              "menu_sigma_anneal", "menu_share_floor", "menu_log", "kappa_points", "sample", "fs_guard", "check",
-             "contract")
+             "contract", "pr_steps", "pr_lr", "pr_graph")  # C2-RT: the last three, on only under a pr<S> proxy
 AV2_MENU_ONLY = ("menu_bound", "menu_entropy", "menu_kappa", "menu_log", "menu_share_floor", "menu_sigma_anneal",
                  "split")
 
@@ -473,7 +485,9 @@ def av2_settings(cfg, res=None, menu=None):
     """The AGENT-V2 flags that are on, ``{name: value}`` in ``AV2_ORDER``'s names; ``{}`` with every one unset, and the
     run is then tree_v41's. Refused (ValueError) before any origin is read: a menu flag or SPLIT without the menu, an
     odd K under MIRROR or SPLIT (a K not divisible by 4 under both, or under 4 with SPLIT), and FS_GUARD without an
-    ``fs<S>`` proxy."""
+    ``fs<S>`` proxy. C2-RT: under a ``pr<S>`` proxy, and only then, ``pr_steps`` (S), ``pr_lr``
+    (``fortify.plan_pr_lr``, whether or not the flag is set) and, when on, ``pr_graph``; PR_LR or PR_GRAPH set beside
+    another proxy is refused as well."""
     from src import fortify
     out = {}
     mode, value = fortify.plan_adv()
@@ -517,6 +531,11 @@ def av2_settings(cfg, res=None, menu=None):
         out["check"] = fortify.plan_check()
     if fortify.plan_contract() == "on":
         out["contract"] = True
+    kind, count = plan_agent.parse_proxy(cfg.proxy, ce=True, pr=True)
+    if kind == "pr":  # C2-RT: the pr<S> reward's steps and lr, always named with the proxy, and its CUDA graphs when on
+        out["pr_steps"], out["pr_lr"] = int(count), fortify.plan_pr_lr()
+        if fortify.plan_pr_graph():
+            out["pr_graph"] = True
     need_menu = [key for key in AV2_MENU_ONLY if key in out]
     if menu is None and need_menu:
         flag = {"menu_entropy": "MENU_ENT"}.get(need_menu[0], need_menu[0].upper())
@@ -526,8 +545,12 @@ def av2_settings(cfg, res=None, menu=None):
     if out.get("split") and (cfg.k % 2 or cfg.k < 4 or (out.get("mirror") and cfg.k % 4)):
         raise ValueError(f"SPECTRA_PLAN_SPLIT needs an even SPECTRA_PLAN_K of at least 4 (divisible by 4 under "
                          f"SPECTRA_PLAN_MIRROR), not {cfg.k}")
-    if "fs_guard" in out and plan_agent.parse_proxy(cfg.proxy, ce=True)[0] != "fs":
+    if "fs_guard" in out and kind != "fs":
         raise ValueError(f"SPECTRA_PLAN_FS_GUARD watches the fs<S> proxy's fine-tune; SPECTRA_PLAN_PROXY={cfg.proxy}")
+    if kind != "pr":  # C2-RT: the pr<S> reward's own flags mean nothing to another reward
+        for flag, on in (("PR_LR", bool(_env("PR_LR", ""))), ("PR_GRAPH", fortify.plan_pr_graph())):
+            if on:
+                raise ValueError(f"SPECTRA_PLAN_{flag} belongs to the pr<S> proxy; SPECTRA_PLAN_PROXY={cfg.proxy}")
     return out
 
 
@@ -555,10 +578,11 @@ def av2_line(av2):
 def av2_meta(av2):
     """What the flags that are on add to the checkpoint meta (nothing with none on): one key per flag, with values a
     chained job's ``check_resume`` can compare. ``menu_share_floor`` (the run's resolved floor, an older key) and
-    ``state_contract`` are written by ``run``."""
+    ``state_contract`` are written by ``run``. C2-RT: ``pr_steps`` and ``pr_lr`` are written; ``pr_graph`` (speed
+    only: the same arithmetic) is not, so a chained job may turn the graphs on or off."""
     out = {}
     for key in AV2_ORDER:
-        if key not in av2 or key in ("menu_share_floor", "contract"):
+        if key not in av2 or key in ("menu_share_floor", "contract", "pr_graph"):
             continue
         value = av2[key]
         if key == "menu_entropy":
@@ -895,6 +919,8 @@ def run(env, shard):
     menu = menu_settings(mode, budgets)  # v36; None = off: a wrong menu fails here, before the origins are read
     av2 = av2_settings(cfg, res, menu)  # AGENT-V2; {} = every flag unset: a wrong flag fails here too
     ex = exit_settings(cfg, menu, av2)  # EXIT; None = unset: a wrong spec, or one beside an incompatible flag, fails here too
+    pr_kind, pr_n = plan_agent.parse_proxy(cfg.proxy, ce=True, pr=True)
+    pr_steps, pr_epochs = (pr_n if pr_kind == "pr" else 0), []  # C2-RT; 0 = another reward: all below as before
     share_floor = plan_agent.MENU_SHARE_FLOOR  # what the mean plan drops; the run's own under MENU_BOUND / SHARE_FLOOR
     if menu is not None and ("menu_bound" in av2 or "menu_share_floor" in av2):
         share_floor = plan_agent.menu_floor(menu["init"], len(menu["kinds"]), av2.get("menu_bound", 0.0),
@@ -937,6 +963,8 @@ def run(env, shard):
             continue
         inst = plan_agent.NetInstance.from_env(env, net_path, net_model, net_loaders, tokens=cfg.tokens,
                                                zero=cfg.zero, with_cost=with_cost, **origin_kw)
+        if pr_steps:  # C2-RT: a network whose epoch is shorter than S is refused here, as soon as its origin is read
+            pr_epochs.append(inst.probe_steps(pr_steps))
         sens = sorted(inst.sens.values()) if inst.sens else [0.0]
         utils.print_flush(
             f"[plan] net {inst.name}: {inst.n_groups} groups, {int(inst.token_mask.sum())}/{inst.token_mask.numel()} "
@@ -981,6 +1009,12 @@ def run(env, shard):
         if gate_failed and av2["check"] == "refuse":
             raise RuntimeError(f"SPECTRA_PLAN_CHECK=refuse: the masked cut or the analytic size does not match the "
                                f"real cut for {len(gate_failed)} plans: " + "; ".join(gate_failed))
+    if pr_steps:  # C2-RT: one line for the gates: every network's epoch holds the S steps, and what its loader augments
+        augs = [inst.probe_loader()[1] for inst in instances]
+        utils.print_flush(
+            f"[plan] pr check: pr{pr_steps} on {len(instances)} networks, {pr_steps} steps at lr {av2['pr_lr']:g} and "
+            f"batch {plan_agent.PR_BATCH}; steps per epoch min {min(pr_epochs)} max {max(pr_epochs)}; loader aug "
+            + ", ".join(f"{aug} x{augs.count(aug)}" for aug in sorted(set(augs))))
     widths = {inst.feature_dim for inst in instances}
     if len(widths) != 1:
         raise RuntimeError(f"networks disagree on the token width: {sorted(widths)}")
@@ -1108,7 +1142,11 @@ def run(env, shard):
 
             search = exit_search(ex, z, u if at is not None else None, rewards, sigma, sigma_u, generator, play)
             rewards, kept = rewards + search["rewards"], kept + search["kept"]
-        if it == 0 and getattr(inst, "recipe_line", None):  # the ft<E> reward's handler recipe, once per run
+        if pr_steps:  # C2-RT: the pr<S> reward's recipe, once per job; a chain keeps its first job's in the meta
+            if it == start and getattr(inst, "recipe_line", None):
+                utils.print_flush(f"[plan] pr recipe {inst.name}: {inst.recipe_line}")
+                meta.setdefault("recipe_line", inst.recipe_line)
+        elif it == 0 and getattr(inst, "recipe_line", None):  # the ft<E> reward's handler recipe, once per run
             utils.print_flush(f"[plan] ft recipe {inst.name}: {inst.recipe_line}")
             meta["recipe_line"] = inst.recipe_line
         if flagged:  # AGENT-V2 (F11): a diverged plan takes the median of its instance's other plans (0 gradient

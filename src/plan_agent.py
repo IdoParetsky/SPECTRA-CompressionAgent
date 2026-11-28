@@ -27,6 +27,11 @@ one pass into the widths of a single cut that keeps a fraction κ of the paramet
 * ``NetInstance.finetune_reward`` (v23, ``SPECTRA_PLAN_PROXY=ft<E>``, default off): the eval-side ``ft<E>`` proxy
   (``plan_proxies.measure_one``) as a training reward: the net cut for real (``alloc_walk.cut_to``), fine-tuned E
   epochs by the learning handler's own recipe under the instance's seed, then read on the val batches.
+* ``NetInstance.probe_reward`` (C2-RT, ``SPECTRA_PLAN_PROXY=pr<S>``, default off): the recovery-aligned reward of
+  ledger §461. The net is cut for real and recovered for exactly S SGD steps at a constant lr with the final
+  recovery's recipe (``plan_proxies.probe_recipe``) on S batches of the final recovery's augmented loader, drawn once
+  per instance (``ProbeBatches``); ``ProbeHook`` ends the handler's fine-tune after step S, then the val batches are
+  read. The plan trainer's grammar only (``parse_proxy(..., pr=True)``).
 * ``PlanPolicy``: the agent's state encoder with a per-token linear head. A group's score is the mean
   over its tokens, centred over groups (b absorbs any common shift), and plans are z = μ + σ ε.
 * ``NetInstance``: one catalog net's origin read once (state, plan, token map, param model, val batches,
@@ -38,6 +43,7 @@ one pass into the widths of a single cut that keeps a fraction κ of the paramet
 
 import contextlib
 import copy
+import gc
 import math
 import os
 import time
@@ -61,6 +67,13 @@ CE_KINDS = ("cutce", "bnce")  # SPECTRA_PLAN_PROXY=cutce / bnce<N>: the reward i
 CE_SCALE = 100.0  # ... in hundredths of a nat, so the two-decimal log lines keep their resolution
 MENU_KAPPA_BINS = 5  # SPECTRA_PLAN_MENU_KAPPA: the default number of budget bins of the menu head's embedding
 MENU_FLOOR_MARGIN = 1.25  # the automatic share floor is this many times the untrained head's largest off-anchor share
+# C2-RT (28 Nov 2026, queue row C2-RT; default off, see the block in src/fortify.py): SPECTRA_PLAN_PROXY=pr<S>, the val
+# read after S steps of the gentle 2-epoch recovery that ledger §461 measured. The fixed parts of its recipe (the lr is
+# fortify.plan_pr_lr()):
+PR_BATCH = 256  # the probe's batch, on the final recovery's augmented loader (utils.final_ft_train_loader)
+PR_MOMENTUM = 0.9  # its SGD momentum ...
+PR_WD = 5e-4  # ... and weight decay: the final recovery's own (the runner's _final_ft)
+PR_EPOCHS = 2  # the probe's epochs: its cosine steps once per epoch, so every step of epoch 1 runs at the peak lr
 
 
 def fs_lr() -> float:
@@ -977,6 +990,26 @@ def check_contract(blob, spans=None, where="the plan-agent checkpoint"):
     raise ValueError(message)
 
 
+def check_weights(blob, want, where="the plan-agent checkpoint"):
+    """C2-RT (``SPECTRA_PLAN_AGENT_WEIGHTS`` = ``want``, ``fortify.plan_agent_weights``; unset, this is never called):
+    refuse (ValueError) a checkpoint that does not hold the ``want`` weights, and return what it holds as text for the
+    eval's one line. ``ema``: the averaged weights a trainer under ``SPECTRA_PLAN_EMA`` saved (``save_weights`` marks
+    them ``weights="ema"``: ``policy_ema_latest.pt`` / ``policy_ema_it<N>.pt``); ``last``: a last iterate (no
+    ``weights`` key: ``policy_latest.pt`` / ``policy_it<N>.pt``, and every checkpoint before AGENT-V2). Either file
+    carries the whole checkpoint meta, so ``policy_of`` rebuilds the head from the file alone."""
+    have = str(blob.get("weights") or "last")
+    if have != want:
+        other = ("policy_ema_latest.pt or policy_ema_it<N>.pt (written under SPECTRA_PLAN_EMA)" if want == "ema"
+                 else "policy_latest.pt or policy_it<N>.pt")
+        raise ValueError(f"{where} holds the {'averaged (ema)' if have == 'ema' else 'last-iterate'} weights, but "
+                         f"SPECTRA_PLAN_AGENT_WEIGHTS={want}; point SPECTRA_PLAN_AGENT at the run's {other}, or unset "
+                         "the flag")
+    if have != "ema":
+        return "last iterate"
+    return (f"ema ({int(blob.get('ema_updates', 0))} updates" + (f" at decay {float(blob['ema']):g}" if blob.get("ema")
+                                                                 else "") + ")")
+
+
 def policy_of(blob, device="cpu"):
     kinds = check_menu(blob)
     extra = {} if kinds is None else {"menu": len(kinds), "menu_init": float(blob.get("menu_init", MENU_INIT))}
@@ -1115,11 +1148,62 @@ def _captured(into):
         utils.print_flush = before
 
 
+class ProbeStop(Exception):
+    """Raised by ``ProbeHook`` after its last step, to end ``train_model`` inside the epoch (C2-RT, ``pr<S>``)."""
+
+
+class ProbeHook:
+    """The ``step_hook`` of the ``pr<S>`` reward (C2-RT; ``ClassificationHandler.train_model`` calls ``on_start`` once
+    its optimizer and schedule exist and ``on_step`` after every optimizer step, with the lr the next step will run
+    at). It counts the steps and raises ``ProbeStop`` after step ``steps``, so the fine-tune ends right after that
+    step's update with no epoch end: no scheduler step, no best-state copy or restore. It also holds the learning rate
+    to the constant ``lr``: the optimizer of ``handler`` (when one is given and has one) is read before the first step,
+    and the lr reported after each step is the next step's, so every one of the ``steps`` steps is covered; any other
+    value is a RuntimeError (a warmup, or a schedule that moves inside the epoch, is not the object ledger §461
+    measured). ``done`` is the number of steps run, ``loss`` the last step's loss (a detached tensor, read once by the
+    reward) and ``ended`` says the handler's loop ended on its own, which a run of ``steps`` steps never does."""
+
+    def __init__(self, steps: int, lr: float, handler=None):
+        self.steps, self.lr, self.handler = int(steps), float(lr), handler
+        self.done, self.loss, self.ended = 0, None, False
+
+    def _hold(self, lr, when):
+        if abs(float(lr) - self.lr) > 1e-9 * max(1.0, abs(self.lr)):
+            raise RuntimeError(f"the pr{self.steps} recovery's learning rate is {float(lr):g} {when}, not the "
+                               f"constant {self.lr:g} (a warmup or a per-step schedule is on)")
+
+    def on_start(self, model):
+        self.done, self.loss, self.ended = 0, None, False
+        for group in getattr(getattr(self.handler, "optimizer", None), "param_groups", None) or ():
+            self._hold(group["lr"], "before step 1")
+
+    def on_step(self, step, loss, grad_norm, lr):
+        self.done, self.loss = int(step), loss
+        self._hold(lr, f"after step {self.done}")
+        if self.done >= self.steps:
+            raise ProbeStop()
+
+    def on_end(self, step):
+        self.ended = True
+
+
+class ProbeBatches(list):
+    """What ``NetInstance.batches`` hands the ``pr<S>`` reward (C2-RT): the S ``(x, y)`` train batches that every plan
+    of an instance is recovered on, in order, drawn once under the instance's seed (common random numbers: the same
+    images, crops and flips for all its plans, whatever the loader's workers or the plans' own draws do), with that
+    ``seed`` (each plan's fine-tune starts its own draws from it) and ``per_epoch``, the steps of one epoch of the
+    loader they were drawn from."""
+
+    def __init__(self, batches, seed: int, per_epoch: int):
+        super().__init__(batches)
+        self.seed, self.per_epoch = int(seed), int(per_epoch)
+
+
 def _digits(text: str) -> bool:
     return text.isascii() and text.isdigit()
 
 
-def parse_proxy(name: str, judge: bool = False, ce: bool = False):
+def parse_proxy(name: str, judge: bool = False, ce: bool = False, pr: bool = False):
     """``("cut", 0)``, ``("bn", N)``, ``("fs", S)`` or ``("ft", E)`` (v23: E ≥ 1 epochs of the handler's fine-tune).
 
     ``judge=True`` (v32, default off; the safety net's judge grammar, read by ``plan_proxies.PlanScorer`` and
@@ -1131,7 +1215,12 @@ def parse_proxy(name: str, judge: bool = False, ce: bool = False):
     ``ce=True`` (AGENT-V2, 26 Nov, audit F1 rank 1b; passed by the plan trainer and ``NetInstance`` only, so every
     other reader of this grammar refuses the names as before) also takes ``cutce`` -> ``("cutce", 0)`` and ``bnce<N>``
     -> ``("bnce", N)``: the raw cut, or the cut after N recalibration batches, read as the change in val cross-entropy
-    instead of accuracy (``CE_KINDS``, ``NetInstance.reward``)."""
+    instead of accuracy (``CE_KINDS``, ``NetInstance.reward``).
+
+    ``pr=True`` (C2-RT, 28 Nov 2026; passed by the plan trainer and ``NetInstance`` only, as ``ce`` is, so every other
+    reader of this grammar refuses the name as before) also takes ``pr<S>`` -> ``("pr", S)``, S ≥ 1: the val read after
+    the first S SGD steps of the gentle 2-epoch recovery on the real cut (``NetInstance.probe_reward``, ledger §461).
+    The judge's grammar never takes it."""
     name = (name or "").strip().lower()
     if not judge:
         if name == "cut":
@@ -1140,6 +1229,8 @@ def parse_proxy(name: str, judge: bool = False, ce: bool = False):
             return "cutce", 0
         if ce and name.startswith("bnce") and _digits(name[4:]) and int(name[4:]) > 0:
             return "bnce", int(name[4:])
+        if pr and name.startswith("pr") and _digits(name[2:]) and int(name[2:]) > 0:
+            return "pr", int(name[2:])
         for kind in ("bn", "fs", "ft"):
             if name.startswith(kind) and name[2:].isdigit() and int(name[2:]) > 0:
                 return kind, int(name[2:])
@@ -1237,6 +1328,7 @@ class NetInstance:
         # cutce / bnce<N> reward asks for it, and whether the last fs<S> reward's fine-tune diverged (FS_GUARD)
         self._origin_ce = None
         self.diverged = False
+        self._probe = None  # C2-RT: (loader, aug) of the pr<S> reward, built the first time it is asked for
         self.seconds = time.perf_counter() - started
 
     @classmethod
@@ -1374,10 +1466,18 @@ class NetInstance:
         """What ``reward`` needs for ``proxy`` under the instance's ``seed``, drawn once and shared by all its plans
         (common random numbers): the fixed ``(x, y)`` batches of ``fs<S>``, the recalibration batches of ``bn<N>``,
         nothing for ``cut``, and for ``ft<E>`` the seed itself (its fine-tune draws its epochs from the loader under
-        it)."""
-        kind, n = parse_proxy(proxy, ce=True)
+        it). For ``pr<S>`` (C2-RT) a ``ProbeBatches``: the first S batches the probe's loader (``probe_loader``) yields
+        under ``seed``, on the device, with the seed; refused (ValueError, ``probe_steps``) when S is above one epoch
+        of that loader."""
+        kind, n = parse_proxy(proxy, ce=True, pr=True)
         if kind == "ft":
             return int(seed)
+        if kind == "pr":
+            per_epoch = self.probe_steps(n)
+            drawn = ft_batches(self.probe_loader()[0], n, seed, self.device)
+            if len(drawn) != n:
+                raise RuntimeError(f"{self.name}: the {proxy} reward's loader yielded {len(drawn)} of {n} batches")
+            return ProbeBatches(drawn, seed, per_epoch)
         if kind == "fs":
             return ft_batches(self.train_loader, n, seed, self.device)
         return recal_batches(self.train_loader, n, seed, self.device) if kind in ("bn", "bnce") else []
@@ -1398,14 +1498,23 @@ class NetInstance:
         batches, read as −``CE_SCALE`` · (its val cross-entropy − the origin's): hundredths of a nat, higher is
         better, and unlike accuracy it does not stop at chance or move in steps of one image. Under
         ``SPECTRA_PLAN_FS_GUARD`` the ``fs<S>`` fine-tune is watched (``short_finetune``'s ``guard``) and ``diverged``
-        says whether this call's did; the value returned is the diverged copy's reading, for the trainer to replace."""
+        says whether this call's did; the value returned is the diverged copy's reading, for the trainer to replace.
+
+        C2-RT (default off). ``pr<S>`` cuts the net for real and recovers it for S SGD steps at a constant lr
+        (``probe_reward``); ``batches`` is then the ``ProbeBatches`` that ``batches`` returned for it."""
         from src import recovery_edits
-        kind, n = parse_proxy(proxy, ce=True)
+        kind, n = parse_proxy(proxy, ce=True, pr=True)
         if kind == "ft":
             if isinstance(batches, bool) or not isinstance(batches, int):
                 raise ValueError(f"the {proxy} reward takes the seed batches() returns for it, "
                                  f"not {type(batches).__name__}")
             return self.finetune_reward(widths, n, batches)
+        if kind == "pr":
+            if not isinstance(batches, ProbeBatches) or len(batches) != n:
+                raise ValueError(f"the {proxy} reward takes the {n} batches batches() returns for it, not "
+                                 + (f"{len(batches)} of them" if isinstance(batches, ProbeBatches)
+                                    else type(batches).__name__))
+            return self.probe_reward(widths, n, batches)
         work = self.cutter.cut(rates_of(widths, self.pm.widths0))
         if kind in CE_KINDS:
             if kind == "bnce":
@@ -1459,6 +1568,115 @@ class NetInstance:
             utils.print_flush(f"[plan] WARNING: {self.name}: the ft{epochs} fine-tune's loss went NaN or inf for this "
                               "plan; its reward reads the diverged net")
         self.recipe_line = recipe[-1].split(" trainable=", 1)[0]
+        return 100.0 * (acc - self.origin_val)
+
+    def probe_loader(self):
+        """``(loader, aug)`` of the ``pr<S>`` reward (C2-RT), built once per instance exactly as the runner's
+        ``_final_ft`` builds the final recovery's: ``utils.final_ft_train_loader`` on this net's train loader at
+        ``PR_BATCH`` (the same train images, with crop and flip put in front of their own transform where the loader
+        does not augment already; ``aug`` says which: ``loader`` | ``crop+flip`` | ``none``). A loader that does not
+        come out at ``PR_BATCH`` is refused."""
+        probe = getattr(self, "_probe", None)
+        if probe is None:
+            import src.utils as utils
+            loader, aug = utils.final_ft_train_loader(self.train_loader, PR_BATCH)
+            if int(getattr(loader, "batch_size", 0) or 0) != PR_BATCH:
+                raise RuntimeError(f"{self.name}: the pr<S> reward's loader has batch "
+                                   f"{getattr(loader, 'batch_size', None)!r}, not {PR_BATCH}")
+            probe = self._probe = (loader, aug)
+        return probe
+
+    def probe_steps(self, steps: int) -> int:
+        """The steps of one epoch of the ``pr<S>`` reward's loader (C2-RT). Refused (ValueError) when ``steps`` is
+        above them: the recovery's cosine steps at the end of an epoch, so past it the learning rate is no longer the
+        constant one ledger §461 validated."""
+        per_epoch = len(self.probe_loader()[0])
+        if int(steps) > per_epoch:
+            raise ValueError(f"{self.name}: pr{int(steps)} asks for {int(steps)} SGD steps, but one epoch of its "
+                             f"loader has {per_epoch} at batch {PR_BATCH}; the recovery's cosine moves the learning "
+                             f"rate at the end of an epoch and the reward is defined at a constant one: use S <= "
+                             f"{per_epoch}")
+        return per_epoch
+
+    def probe_reward(self, widths, steps: int, batches) -> float:
+        """The ``pr<S>`` reward (C2-RT, 28 Nov 2026; queue row C2-RT): Δ val accuracy (pp) of the net cut for real to
+        ``widths`` (``alloc_walk.cut_to``, every parameter trainable, as ``finetune_reward`` cuts it) after the first
+        ``steps`` optimizer steps of the gentle 2-epoch recovery, the read that ledger §461 (TRACE) took at step 125.
+
+        The recipe is the final recovery's as that probe ran it (``plan_proxies.probe_recipe``): SGD at
+        ``fortify.plan_pr_lr()`` (0.01), momentum ``PR_MOMENTUM``, weight decay ``PR_WD``, no mixup, no label
+        smoothing, KD off, on batches of ``PR_BATCH`` from the final recovery's augmented loader (``probe_loader``),
+        through the learning handler's own ``train_model`` (so the loss, the gradient clip at norm 1 and the BatchNorm
+        handling are the final recovery's) with the probe's arguments: ``PR_EPOCHS`` epochs, patience one more, the
+        last epoch kept. Its cosine steps once per epoch and there is no warmup, so every step of the first epoch runs
+        at the constant lr. ``ProbeHook`` stops the fine-tune right after step ``steps`` (``ProbeStop``): no epoch
+        end, no scheduler step and no best-state restore happen, and the weights read are those the last update left.
+        The hook refuses a step whose lr is not the flag's; the handler's recipe line and its optimizer are checked
+        too; a fine-tune that did not run exactly ``steps`` steps, or ran another recipe, raises rather than return a
+        reward. The val batches are then read in eval mode, and the unit and the origin subtraction are
+        ``finetune_reward``'s.
+
+        ``batches`` is the ``ProbeBatches`` of ``batches("pr<S>", seed)``: the S batches are drawn once per instance
+        and replayed for each of its plans, so the plans share the images and their crops and flips exactly (a loader
+        iterated again per plan would share only its shuffle wherever a persistent worker draws the augmentation).
+        Their seed is entered after the cut, as ``finetune_reward`` enters it, so each plan's own draws (dropout) start
+        from one state, and the outer ``seeded`` puts every global generator back after the reward. The handler's lines
+        are captured; ``recipe_line`` keeps the reward's recipe for the trainer's once-per-job line. Under
+        ``SPECTRA_PLAN_PR_GRAPH`` the steps replay the plan's forward and backward as CUDA graphs (the handler's
+        ``cuda_graph``; its graphed forward is dropped here, which ``train_model`` does only at its own end). The CUDA
+        cache is emptied after the reward as ``train_model`` empties it at its end (``SPECTRA_SKIP_FT_GC`` skips it)."""
+        from src import alloc_walk, fortify
+        from src.plan_proxies import probe_recipe, seeded
+        import src.utils as utils
+        steps, lr, graph, lines = int(steps), fortify.plan_pr_lr(), fortify.plan_pr_graph(), []
+        with seeded(batches.seed):
+            real = alloc_walk.cut_to(self.model, self.plan, rates_of(widths, self.pm.widths0), self.input_shape)
+            real = real.to(self.device)
+            for param in real.parameters():
+                param.requires_grad = True
+            handler = self.create_handler(real)
+            hook = ProbeHook(steps, lr, handler)
+            with seeded(batches.seed), probe_recipe(lr), _captured(lines):
+                try:
+                    handler.train_model(batches, allow_reinit_retry=False, max_epochs=PR_EPOCHS,
+                                        patience=PR_EPOCHS + 1, tag=f"plan pr{steps} {self.name}", keep_last=True,
+                                        step_hook=hook, **({"cuda_graph": True} if graph else {}))
+                except ProbeStop:
+                    pass
+                finally:
+                    if graph and real.__dict__.pop("forward", None) is not None:  # as TrainGraph.release drops it
+                        gc.collect()
+            recipe = [line.split("Fine-tune recipe:", 1)[1].strip() for line in lines if "Fine-tune recipe:" in line]
+            if not recipe or hook.done != steps or hook.ended:
+                raise RuntimeError(f"{self.name}: the pr{steps} recovery did not run its {steps} steps (it ran "
+                                   f"{hook.done}): " + " | ".join(lines[-3:]))
+            got = dict(token.split("=", 1) for token in recipe[-1].split() if "=" in token)
+            bad = [f"{key}={got.get(key)} (not {value})" for key, value in
+                   (("optim", "sgd"), ("lr", f"{lr:g}"), ("cosine", "1"), ("schedule", "cosine"), ("wd", f"{PR_WD:g}"),
+                    ("mixup", "0"), ("smooth", "0"), ("kd", "0")) if got.get(key) != value]
+            group = getattr(getattr(handler, "optimizer", None), "param_groups", None) or [{}]
+            bad += [f"the optimizer's {key}={group[0][key]!r} (not {value!r})" for key, value in
+                    (("lr", lr), ("momentum", PR_MOMENTUM), ("weight_decay", PR_WD))
+                    if key in group[0] and group[0][key] != value]
+            if bad:
+                raise RuntimeError(f"{self.name}: the pr{steps} recovery ran another recipe than the probe's: "
+                                   + ", ".join(bad))
+            acc = accuracy(real, self.val)
+            last = float(hook.loss)
+        del real, handler, group, hook  # the plan's copy, its optimizer and what refers to them, before the cache
+        if not utils.env_flag("SPECTRA_SKIP_FT_GC"):
+            torch.cuda.empty_cache()
+        if not math.isfinite(last):
+            utils.print_flush(f"[plan] WARNING: {self.name}: the pr{steps} recovery's loss went NaN or inf for this "
+                              "plan; its reward reads the diverged net")
+        loader, aug = self.probe_loader()
+        speed = [line.split("speed flags:", 1)[1].strip() for line in lines if "Fine-tune speed flags:" in line]
+        self.recipe_line = (
+            f"pr{steps}: steps={steps} lr={lr:g} (constant: the first {steps} of the {batches.per_epoch} steps of "
+            f"epoch 1 of {PR_EPOCHS}; the cosine steps per epoch, no warmup) batch={PR_BATCH} "
+            f"momentum={PR_MOMENTUM:g} wd={PR_WD:g} mixup=0 smooth=0 kd=0 loader={type(loader).__name__} aug={aug}"
+            + (f" graph={got['graph']}" if "graph" in got else "") + (f" speed flags: {speed[-1]}" if speed else "")
+            + f" | handler: {recipe[-1].split(' trainable=', 1)[0]}")
         return 100.0 * (acc - self.origin_val)
 
     def prior(self, kind: str, budget: str = "params", a: float = 0.5):
@@ -1543,7 +1761,14 @@ def plan_for_env(env, target: float, policy_path: str, k_min: float = 0.1, sampl
     u = ψ + σ_u ε' from the same generator (seeded by ``sample``'s seed; σ_z, σ_u from ``menu_sample_sigmas``, not
     from ``sample``), the shares the plain softmax of u, the plan ``menu_decode`` of z at those shares. ``info["menu"]``
     then adds ``u``, ``pi_mean`` (the mean plan's shares) and ``sigma_u``, ``info["sample"]`` adds ``sigma_u``, and one
-    ``[alloc] plan agent menu sample`` line carries both σ, the seed and the shares."""
+    ``[alloc] plan agent menu sample`` line carries both σ, the seed and the shares.
+
+    C2-RT (default off). The averaged weights of a trainer under ``SPECTRA_PLAN_EMA`` are planned with by naming their
+    file here (``policy_ema_latest.pt`` / ``policy_ema_it<N>.pt``): it is an ordinary checkpoint with the whole meta,
+    so the head (the menu's rules and init, ``menu_bound``, ``menu_kappa``'s bins, the share floor) is rebuilt from
+    the file and never from this job's trainer flags. ``SPECTRA_PLAN_AGENT_WEIGHTS=ema|last``
+    (``fortify.plan_agent_weights``) makes that explicit: a checkpoint holding the other weights is refused before
+    anything is measured (``check_weights``), and one ``[alloc] plan agent weights`` line names what was loaded."""
     from NetworkFeatureExtraction.src.ModelWithRows import ModelWithRows
     from src import fortify, group_sensitivity, state_dump
     from src.BERTInputModeler import action_cost_slot_dim
@@ -1565,6 +1790,11 @@ def plan_for_env(env, target: float, policy_path: str, k_min: float = 0.1, sampl
     kinds = check_menu(blob, f"the plan agent at {paths[0]}")  # v36; None with no menu anywhere: all below as before
     for p, saved in zip(paths, [blob] + members):  # AGENT-V2 (F15): the settings a checkpoint's contract records, if any
         check_contract(saved, None, f"the plan agent at {p}")
+    weights = fortify.plan_agent_weights()  # C2-RT; None (unset): nothing is checked or printed, as before
+    if weights is not None:  # the averaged weights or the last iterate, as the job says; the other file is refused
+        held = [check_weights(saved, weights, f"the plan agent at {p}") for p, saved in zip(paths, [blob] + members)]
+        utils.print_flush("[alloc] plan agent weights: " + "; ".join(
+            f"{text}, {_policy_label(p) if len(paths) == 1 else _run_label(p)}" for p, text in zip(paths, held)))
     if kinds is not None and (members or sample is not None) and not (
             menu_sample() and sample is not None and not members):  # SAMENET: the flag lets one policy's sample through
         raise ValueError(f"the plan agent at {paths[0]} is a menu policy: an ensemble and a sampled plan "

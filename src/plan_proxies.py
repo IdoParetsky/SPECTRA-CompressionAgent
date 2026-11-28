@@ -123,6 +123,33 @@ def final_recipe():
                 os.environ[k] = v
 
 
+@contextlib.contextmanager
+def probe_recipe(lr: float):
+    """The recipe of the ``pr<S>`` training reward (C2-RT, 28 Nov 2026; ``plan_agent.NetInstance.probe_reward``): the
+    final recovery's fixed recipe as the 2-epoch probe of ledger §461 ran it, set over the environment for the body and
+    put back after, as ``final_recipe`` does it: SGD at ``lr``, momentum ``plan_agent.PR_MOMENTUM``, weight decay
+    ``plan_agent.PR_WD``, no mixup, no label smoothing, KD off, and the plain cosine, which steps once per epoch.
+    ``SPECTRA_FT_SCHEDULE`` is set empty whatever the job or ``SPECTRA_EVAL_FINAL_FT_SCHEDULE`` says: the probe had no
+    warmup, and without ``warmcos`` nothing moves the lr inside an epoch, so the first epoch runs at ``lr`` throughout.
+    The numbers are written with ``repr``, so the handler reads back exactly the values given. Like the runner, it
+    clears no other ``SPECTRA_FT_*`` key: none of the others acts under this recipe (the KD temperature and weight
+    without KD, the warmup length and the lr floor without ``warmcos``). The job's speed flags (``SPECTRA_AMP``,
+    ``SPECTRA_CHANNELS_LAST``) stay the job's, as they do for the final recovery."""
+    from src import plan_agent
+    recipe = dict(zip(_FINAL_FT_ENV_KEYS, ("sgd", repr(float(lr)), repr(float(plan_agent.PR_MOMENTUM)),
+                                           repr(float(plan_agent.PR_WD)), "1", "", "0", "0", "0")))
+    saved = {k: os.environ.get(k) for k in recipe}
+    try:
+        os.environ.update(recipe)
+        yield recipe
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def _score(env, model):
     handler = env.create_learning_handler(model)
     return float(handler.evaluate_model(env.val_loader)), float(handler.evaluate_model(env.test_loader))
