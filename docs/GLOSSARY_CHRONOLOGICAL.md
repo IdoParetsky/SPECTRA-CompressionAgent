@@ -671,3 +671,43 @@ The names T1 and T2 were used twice. In §6 (October) they are two early agents.
 | Term | Meaning | First appears |
 |---|---|---|
 | **The cluster-side guard and driver** | Bash loops on the login node that keep a study going while the laptop is offline. A guard resubmits a job lost to preemption or a node failure, unchanged, at most twice, and runs the study's stamped reader once every job has ended. A driver also waits for the smoke, runs the gate and submits the cells only on GATE PASS. They never cancel, hold or re-nice. A long-lived Python driver died silently on 25 Nov, so drivers are bash loops that call one-shot Python steps. | queue rows FIN-RAR, SZH-1 |
+
+## 11. 25 to 30 Nov: Gilad's ideas tested, the reward ladder, the learner's machinery, and the retrain on a recovery-aligned reward (added 30 Nov)
+
+### 11.1 Studies and results
+
+| Term | Meaning | First appears |
+|---|---|---|
+| **PRED-REC; PREDICT-NO** | Gilad's NAP2 idea (23 Nov) applied to pruning: can what is known right after the cut (sizes, the cut's val change, the plan's widths, network facts) rank plans of one network and size the way the 100-epoch recovery ranks them, on families the predictor never saw? No: τ +0.081, below the cut alone (+0.156) and the size alone (+0.225). | §454 |
+| **TP, TP0** | Published pruned widths (OCSPruner, DepGraph) run through our own cut and recovery, and the same with the first convolution unlocked. On ResNets every arm is within 0.32 of the published widths; on VGG-19 CIFAR-100 at about 9x the unlocked rule is above them. Reported, no call. | §456 |
+| **SHORT-ROOM; SHORT-PICK** | After only a 2-epoch recovery, is there room above the threshold rule? Yes, for a per-network screen that keeps the plan with the best 2-epoch val (+1.60 size-adjusted, on 2-epoch TEST); no fixed rule beats the threshold rule. | §465 |
+| **SHORT-LEARN; LEARN-NO** | Can network and plan features predict which plan wins after a short recovery? No: −5.63 against the rule. The short regime stays a screen, not a policy. | §467 |
+| **SZH-2; HEAD-NO** | Stage 2 of the size head: a ridge head on 8 static features, trained on labels from the 49 SW networks, chooses each held-out network's FLOPs size. It beats one common size (+2.21, interval across 0) but loses to copying the nearest training network's size (−0.59). Closes the size head. | §468 |
+| **AMC-C2** | AMC's own per-network RL search (DDPG, eleven-feature state) run inside our loop on held-out networks. The frozen agent is +6.60 above it at FLOPs 0.20, but the threshold rule is +5.84 above it too. Reported, no call. | §469 |
+| **STEP0; ROOM** | Step 0 of the 26 Nov deep-RL scan: is there any room above the threshold rule among the four agent-free plans? Yes, +0.19 overall and +0.60 at FLOPs 0.20 on CIFAR-100, much of it from keeping more parameters at equal FLOPs. | §471 |
+| **LADDER; LADDER-NO** | Design 1 of the 26 Nov scan: does a 10-epoch recovery pick a better plan among plans of equal size? No (−0.035). With size free it gains +0.78, but by keeping 1.41x the rule's parameters. | §472 |
+| **LADDER-20; LADDER20-GO** | The next rung: a 20-epoch recovery as the judge. +0.320 by the letter, but +0.29 of it comes from choosing among the rule's own runs. | §474 |
+| **AGENT-V2** | A CPU audit of the agent's training machinery on a planted reward (a synthetic reward with a known best plan; no TEST). It found every update clipped, the blend's preferred rule set by the training seed, and one older line trained 13 % of its instances on cuts that did not match the real cut. Fixes went in behind default-off flags. | §473 |
+| **AGENT-V2-LONG; LONG-SHORT** | The upgraded learner at its real training length on the planted reward: it captures 64–76 % of the planted optimum, short of the 75 % bar on every seed. Diagnostic only. | §475 |
+| **NAPJ; NAP-NOT, PICK-NO; amendments R1, R2** | Our own implementation of NAP2-v2's feature catalogue (11,668 features along a 2-epoch recovery), fitted as a judge of plans on 1,050 GPU runs. It ranks plans no better than the probe's own val read (−0.028 τ), and its pick is level with the rule (+0.027). R1 and R2 corrected the reader (a temperature-solver bug, the family map); the negative holds. | §476, §477 |
+| **EXIT; EXIT-NO** | Expert iteration (search, then train the policy to copy the search's result) against the policy gradient, on the planted reward. No better. | §478 |
+| **DEEP-IMIT; IMIT-NO** | A copy learner (copy each instance's best plans) against the policy-gradient bundle, trained at FLOPs 0.20 on the planted reward. Closer on 4 of 5 seeds, so it fails the every-seed clause. Training at 0.20 is what moves either learner there. | §479 |
+| **SAMENET; PG-BEATS-RULE, PG-IS-SELECTION** | Design 2 of the 26 Nov scan, Ido's side idea: a policy-gradient search trained on the target network itself, against the rule. It beats one rule run (+0.469) but ties the rule's best of 24 runs (+0.005): what the search gains is selection. | §480 |
+| **C2-RT; arms C2-PR (c2pr) and C2-CUT (c2cut)** | The retrain of the final agent on its 49 SW networks with the rule's measurement (recalibration on), the upgraded learner (hec_kp) and the size check. C2-PR's reward is pr125. C2-CUT is the same with the old cut reward, at 24,000 instances, to separate the reward from the rest of the change. C2-PR trains 3,000 instances (the registered 40 h rule). Evaluated on T1's 9 held-out networks at FLOPs 0.20 and 0.45, each seed's averaged weights. | queue row C2-RT |
+| **C2-AHEAD / C2-LEVEL / C2-BEHIND; PR-HELPS / PR-LEVEL / PR-HURTS** | C2-RT's two calls. Call 1: C2-PR minus rarF (ahead if the mean is at least +0.30 with the lower end above 0; behind if at most −0.30 or the upper end below 0). Call 2: C2-PR minus C2-CUT, by the same thresholds. | queue row C2-RT |
+
+### 11.2 Procedures and code
+
+| Term | Meaning | First appears |
+|---|---|---|
+| **pr125 (the 125-step reward)** | Each candidate plan is cut for real, recovered for 125 SGD steps at a constant lr 0.01 with the 2-epoch probe's recipe (batch 256, augmented loader) and read on the val half. §461 measured it: it ranks plans at τ +0.483, against +0.518 for the full 2-epoch probe. About 48 s per training instance. | §461; queue row C2-RT |
+| **hec_kp (the upgraded learner settings)** | The settings §473, §475 and §479 kept for the retrain: a bounded rule blend with an entropy bonus, averaged weights, a cosine learning-rate decay, and training budgets that reach down to FLOPs 0.20. | queue row C2-RT |
+| **Averaged weights (ema)** | A running average of the policy's weights (decay 0.999), saved beside the live policy as `policy_ema_it<N>.pt`. Evaluation loads it with SPECTRA_PLAN_AGENT_WEIGHTS=ema and prints an `[alloc] plan agent weights: ema (...)` line. | queue row C2-RT |
+| **The size check (SPECTRA_PLAN_CHECK)** | Before training, three plans per network are cut for real and compared with the masked cut the trainer uses: the sizes must match exactly and the val reads within a bar. `refuse` stops on a mismatch; `warn` logs it. C2-RT runs in warn mode with a 0.10-point bar (amendment 1, 28 Nov): over 294 plans the sizes match on all and the reads differ by at most 3 images. | §473; queue row C2-RT |
+| **The parity smoke** | The previous agent's evaluation smoke re-run unchanged on a new code tree. It must match the original exactly (TEST, val, size, FLOPs, origin) before any evaluation on that tree is read, so a change of tree cannot move a comparison. C2-RT's matched FIN-RAR's on 29 Nov. | queue row C2-RT |
+| **The launcher** | A bash loop per arm on the login node that waits for the arm's trains to finish, then submits its smoke and starts its guard (gate, cells, preemption resubmits, reader). | queue row C2-RT |
+| **RULE-K (the rule's best of K)** | The threshold rule run K times and the best run chosen by a 20-epoch val read. Since §480 it is the strongest same-loop rule wherever a per-network search is allowed. | §480 |
+| **The replicate ceiling** | How well two recorded runs of the same plans agree with each other: τ +0.605. No judge can be expected to rank plans much better than this. | §476 |
+| **Design 1, Design 2 (26 Nov scan)** | The two designs of `docs/paper/lit/LIT_DRL_PRUNING_FIELD_26NOV.md`: the reward ladder (LADDER, LADDER-20) and the same-network agent (SAMENET). | §472, §474, §480 |
+| **D7-3** | The sealed read's held direction: Ido decides whether to run the final agent as registered or wait for C2-RT's calls. | queue row SEALED |
+| **Think Tank** | Ido's page of candidate ideas and tracks (an Artifact), from which several of this week's rows came. | 21–23 Nov |
