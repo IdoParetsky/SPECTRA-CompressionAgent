@@ -14371,4 +14371,36 @@ Per group, each arm minus rarF, TEST 5k (mean of three seeds):
 
 **Next, as set before the read.** PR-HURTS: the agent program says plainly that the short read does not teach the transfer agent at this length. The sealed read waits on Ido's D7-3 with the final agent of record.
 
-Next §482.
+## 482. (VGG-RE: queue row VGG-RE, registered 1 Dec 18:35 IST (commit 47dfcbc) before any VGG-RE script was on the cluster, under Ido's standing GO; §481's open [U]; tree_v43 with no new code, the existing flags SPECTRA_EVAL_SAVE_WIDTHS and SPECTRA_ALLOC_KIND=widths; submit script `_up_vggre_submit.py` e7985d4b; step A 24740643 (submitted 18:33 IST), step B 24741083, 24741086, 24741088 (18:43 IST), all COMPLETED by 19:00 IST, about 16 GPU-min; read by hand 19:05 IST; a diagnostic, no call) — **PLAN-FRAGILE by the registered reading. The pruned network of §481's dead cell (VGG-16-BN CIFAR-100, FLOPs 0.20, the c2pr seed-42 plan) stays at chance under recovery seeds 42 and 43 and recovers under seed 44 (TEST 5k 0.674, val 0.672, 10k 0.673), level with its two sibling cells in §481 (0.678, 0.673). A-REPEATS: the original cell run again gives the same plan, landing and TEST (0.012), and the same loss at every logged epoch. The outcome is set in the first epoch: dead runs start at the chance loss (ln 100 = 4.605) and never leave it, while the live run is at 4.18 after epoch 1.** PRELIM.
+
+**Question.** §481 found one cell that never left chance (TEST 0.012) on a plan that looked ordinary, and left open whether the plan is untrainable under G2 or its recovery was unlucky.
+
+**Method.** Step A re-ran the dead cell from its own logged env, changed only in the job name, the nice value and SPECTRA_EVAL_SAVE_WIDTHS=1, which saved the walk's aimed widths. Step B replayed those widths through SPECTRA_ALLOC_KIND=widths with recovery seeds 42, 43 and 44, the rest as A. G2 recovery: 100 epochs, batch 256, lr 0.1, keep-last, deterministic.
+
+**Checks (registered).** A's plan rows (origin and target per row) equal the dead cell's on all 15 rows. Every B cell lands on A's network: params 0.149778 and FLOPs 0.199865 in all four cells, with the walk's TEST 0.0100 in each. The replay is faithful. No Traceback, NaN or CUDA error line in any log.
+
+| Cell | Plan route | Recovery seed | TEST 5k | val | 10k | Loss after epoch 1, 5, 10, 50, 100 |
+|---|---|---|---|---|---|---|
+| §481's dead cell (24655995) | agent | 42 | 0.012 | 0.008 | 0.010 | 4.610, 4.607, 4.607, …, chance |
+| A (24740643) | agent | 42 | 0.012 | 0.008 | 0.010 | 4.610, 4.607, 4.607, 4.606, 4.605 |
+| B (24741083) | widths | 42 | 0.012 | 0.008 | 0.010 | 4.610, 4.607, 4.607, 4.606, 4.605 |
+| B (24741086) | widths | 43 | 0.011 | 0.009 | 0.010 | 4.607, 4.607, 4.607, 4.606, 4.605 |
+| B (24741088) | widths | 44 | **0.674** | 0.672 | 0.673 | 4.184, 2.693, 2.285, 1.303, 0.244 |
+
+The network the cut produced (the cut table A saved), in layer order: features 64, 34, 22, 54, 74, 83, 108, 358, 276, 94, 110, 110, 166; classifier 276, 512. The first convolution is kept whole by the first-layer guard, and the walk's last cut leaves the three late convolutions above their aimed widths (53, 53, 66). §481 listed the agent's raw targets for this plan (17, 40, 25, 60, …), not the widths the cut made; this table corrects that line.
+
+**Reading.**
+- **The plan is trainable, but its recovery is fragile.** One pruned network, three recovery seeds: two die at chance, one reaches the siblings' accuracy. Under G2, at this depth of cut on VGG-16-BN, whether the recovery trains is a matter of the first steps' randomness [H: a large first step at lr 0.1 silences the thin layers' activations, after which no gradient reaches them; the loss at exactly ln 100 from epoch 1 fits, but no activation was recorded].
+- **It is not specific to the agent.** §443 recorded a recovery that never trained on the same network at the same budget, on the global ranking's plan. Dead recoveries can hit any arm at deep cuts on VGG-16-BN, so they add noise to every comparison there.
+- **A one-epoch check catches it.** In all four dead runs the loss after epoch 1 is within 0.005 of ln 100; in the live run it is 0.42 below it.
+
+**Scope.** One network (VGG-16-BN CIFAR-100), one budget (FLOPs 0.20), one plan, four recoveries.
+
+**Not supported by this section:**
+- a failure rate for this plan or for VGG-16-BN at 0.20 (three seeds);
+- the mechanism (no activations were recorded);
+- any change to §481's calls, which stand as read.
+
+**Next, as set before the read.** PLAN-FRAGILE: the recovery watchdog of the questions page (question 3) is registered as its own row, off by default: a recovery whose loss after one epoch is still at chance restarts once with the next seed (and, as its own reported arm, falls back to the rule's plan). It applies to every arm, so it is a fairness fix to the recovery, not an agent change.
+
+Next §483.
