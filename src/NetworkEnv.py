@@ -334,6 +334,8 @@ class NetworkEnv:
         if match is not None and match[0] == metric:
             return float(match[1])
         points = [t for kind, t in fortify.eval_size_points() if kind == metric]
+        if not points and metric == "flop":  # two budgets (default off): a both:F,P size point names the FLOPs target
+            points = [t[0] for kind, t in fortify.eval_size_points() if kind == "both"]
         if points:
             return float(min(points))
         utils.print_flush(f"fixed target: eval without SPECTRA_EVAL_SIZE_MATCH={metric}:<keep>; "
@@ -397,6 +399,9 @@ class NetworkEnv:
         """
         target = float(self.target_keep) + 1e-9
         preview = self.preview_flops_ratio if self._target_metric() == "flop" else self.preview_param_ratio
+        if fortify.alloc_both():  # two budgets (src/two_budget.py, default off): the cut must reach the params cap too
+            from src import two_budget
+            preview = two_budget.walk_preview(self, preview)
         if preview(rate) > target:
             return rate, None
         lo, hi = float(rate), 1.0
@@ -1135,6 +1140,9 @@ class NetworkEnv:
             # Kept in the target's metric; flops_ratio reads the swapped-in model (the cache was just flushed).
             kept_now = (self.flops_ratio() if target_metric == "flop"
                         else params_after / max(float(self.original_params), 1.0))
+            if fortify.alloc_both():  # two budgets (default off): the larger of the two, on the FLOPs target's scale
+                from src import two_budget
+                kept_now = two_budget.walk_kept(self, kept_now, params_after / max(float(self.original_params), 1.0))
             target_kept = kept_now
             # Only at or below the target: the eval's size point (first point <= target) must exist
             # on every walk that reached it.

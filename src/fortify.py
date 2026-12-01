@@ -558,6 +558,8 @@ def eval_size_points() -> Tuple[Tuple[str, float], ...]:
     first trajectory point at or below each fraction kept as ``size_param0.80`` … without ending
     the walk. A readout fixed before the run, so it does not move with where a flat, noisy val
     curve happens to cross −τ; quoted even when val has left the band, and captioned so.
+    ``both:<FLOPs kept>,<params kept>`` (two budgets, ``src/two_budget.py``) is one point with the pair as its target,
+    labelled ``size_both0.20_0.15``: the first point at or below both (``size_point_reached``).
     """
     raw = os.environ.get("SPECTRA_EVAL_SIZE_POINTS", "").strip().lower()
     if ":" not in raw:
@@ -565,6 +567,14 @@ def eval_size_points() -> Tuple[Tuple[str, float], ...]:
     kind, _, values = raw.partition(":")
     kind = {"flops": "flop", "mac": "flop", "macs": "flop",
             "params": "param", "parameters": "param"}.get(kind.strip(), kind.strip())
+    if kind == "both":  # two budgets (src/two_budget.py, default off): one point, both:<FLOPs kept>,<params kept>
+        try:
+            flop, param = (float(value) for value in values.split(","))
+        except ValueError:
+            raise ValueError(f"SPECTRA_EVAL_SIZE_POINTS={raw!r}: expected both:<FLOPs kept>,<params kept>") from None
+        if not (0.0 < flop < 1.0 and 0.0 < param < 1.0):
+            raise ValueError(f"SPECTRA_EVAL_SIZE_POINTS={raw!r}: both fractions must lie in (0, 1)")
+        return (("both", (flop, param)),)
     if kind not in ("flop", "param"):
         return ()
     targets = []
@@ -579,15 +589,51 @@ def eval_size_points() -> Tuple[Tuple[str, float], ...]:
 
 
 def size_point_label(kind: str, target: float) -> str:
+    if kind == "both":  # two budgets: ``target`` is (FLOPs kept, params kept)
+        return f"size_both{float(target[0]):.2f}_{float(target[1]):.2f}"
     return f"size_{kind}{float(target):.2f}"
+
+
+def size_point_text(kind: str, target) -> str:
+    """A size point as its flag names it: ``flop:0.2``, or ``both:0.2,0.15`` for a two-budget point."""
+    if kind == "both":
+        return f"both:{float(target[0]):g},{float(target[1]):g}"
+    return f"{kind}:{target:g}"
+
+
+def size_point_reached(point, kind: str, target) -> bool:
+    """Whether a trajectory point is at or below a size point: its ``kind`` fraction is at most ``target``. A
+    two-budget point (``both``, ``(F, P)``) reads the walk's own measure of both budgets, which the runner writes on
+    every point under ``SPECTRA_ALLOC_BUDGET=both`` (``two_budget.capture``: at most F exactly when the FLOPs are at
+    most F and the params at most the walk's params cap); a point without it is not there."""
+    if kind == "both":
+        return point.get("both") is not None and float(point["both"]) <= float(target[0]) + 1e-12
+    return float(point[kind]) <= float(target) + 1e-12
 
 
 def select_size_points(points, targets) -> Dict[str, Optional[dict]]:
     """First recorded point at or below each ``(kind, target)``; ``None`` if the walk never got there."""
     pts = list(points or [])
     return {size_point_label(kind, target): next(
-        (p for p in pts if float(p[kind]) <= float(target) + 1e-12), None)
+        (p for p in pts if size_point_reached(p, kind, target)), None)
         for kind, target in targets}
+
+
+def both_targets(label: str) -> dict:
+    """``{"flop_target": F, "param_target": P}`` when ``label`` names this job's ``both:F,P`` size point (or its
+    ``+scratch`` twin), else ``{}``: what ``eval_traj_final_ft`` records beside the landed ``param`` and ``flop``."""
+    for kind, target in eval_size_points():
+        if kind == "both" and str(label).split("+", 1)[0] == size_point_label(kind, target):
+            return {"flop_target": float(target[0]), "param_target": float(target[1])}
+    return {}
+
+
+def alloc_both() -> bool:
+    """``SPECTRA_ALLOC_BUDGET=both`` (two budgets, ``src/two_budget.py``; phase A, 1 Dec 2026; default off): the alloc
+    walk's plan lands on a FLOPs fraction and on a params fraction (``SPECTRA_ALLOC_PARAMS_TARGET``) together, and
+    the fixed-target walk ends at the first network at or below both. ``alloc_walk.budget`` reads it as the FLOPs
+    budget; every hook of the second budget asks this first, so nothing of it runs or is imported when it is off."""
+    return os.environ.get("SPECTRA_ALLOC_BUDGET", "").strip().lower() == "both"
 
 
 def eval_final_ft_epochs() -> int:
