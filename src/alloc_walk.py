@@ -100,6 +100,10 @@ alike. That landing jumps with λ in narrow spots, so this hold scans λ more fi
 with its even scan of 0.05).
 ``SPECTRA_ALLOC_BUDGET=flops`` (default params) measures the plan's kept fraction, its target and the stall
 check in MACs (``utils.calc_flops``) instead of parameters, the T0-F variant.
+``SPECTRA_ALLOC_BUDGET=both`` (two budgets, ``src/two_budget.py``; default off) is the FLOPs budget with a params target
+beside it (``SPECTRA_ALLOC_PARAMS_TARGET``): ``_state`` hands the kind's plan to ``two_budget.plan``, which tilts its
+weights along the groups' params-per-FLOPs ratio until the plan the walk aims at keeps both, and the walk ends at or
+below both.
 Each decision then plays the legal cut whose resulting width is closest to its group's
 target (ties to the milder cut, identity once it is there). Group-once, the recovery and the
 fixed-target landing are the walk's own, so a row differs from greedy / mild only in which groups
@@ -156,9 +160,20 @@ def kind() -> str:
 def budget() -> str:
     """``SPECTRA_ALLOC_BUDGET`` (params): what the plan's kept fraction and the walk's target are measured in."""
     name = os.environ.get("SPECTRA_ALLOC_BUDGET", "params").strip().lower() or "params"
+    if name == "both":  # two budgets (src/two_budget.py, default off): the FLOPs budget, with a params target beside it
+        return "flops"
     if name not in BUDGETS:
         raise ValueError(f"SPECTRA_ALLOC_BUDGET={name!r}: expected one of {BUDGETS}")
     return name
+
+
+def _two_budget():
+    """``src.two_budget`` under ``SPECTRA_ALLOC_BUDGET=both`` (``fortify.alloc_both``); None otherwise, and the module
+    is then never imported."""
+    if not fortify.alloc_both():
+        return None
+    from src import two_budget
+    return two_budget
 
 
 def cut_ranking(ranking):
@@ -1628,6 +1643,7 @@ def save_widths(env, net_path, label, candidate, folder):
                 "param": float(point["param"]), "flop": float(point["flop"]), "seed": run_seed(env),
                 "policy": policy, "kind": kind() if policy == "alloc" else None, "budget": budget(),
                 "walk_target": None if getattr(env, "target_keep", None) is None else float(env.target_keep),
+                **({"both": dict(entry["both"])} if entry and entry.get("both") else {}),  # two budgets: P, θ, the cap
                 "fallback": bool(entry["fallback"]) if entry else None,
                 "plan_sha1": table_digest(planned) if planned is not None else None, "cut_sha1": table_digest(cut),
                 "state_sha1": state_digest(model),
@@ -1915,6 +1931,8 @@ def grid_priority(info, rows):
     by closeness to the plan instead."""
     kind_name = info.get("kind")
     sens = info.get("sens") or {}
+    if (info.get("both") or {}).get("weights"):  # two budgets, a tilted plan: the weights it was landed with
+        return {row: float(info["both"]["weights"][row]) for row in rows}
     if kind_name in ("agent", "agent_sample", "randbest"):
         z = {row: float(sens.get(row, 0.0)) for row in rows}
         prior = (info.get("prior") or {}).get("weights") if info.get("residual") else None
@@ -2399,6 +2417,9 @@ def _state(env):
         if flops:
             walk_target = flops_walk_target(env)
         target = walk_target - undershoot()
+        two = _two_budget()  # None unless SPECTRA_ALLOC_BUDGET=both: a params target beside the FLOPs one
+        if two is not None:
+            two.check(env, kind())  # a job the two-budget landing does not cover is refused before anything is measured
         # Under the params budget every call below is the one ``tests/test_plan_agent.py`` fakes (no extra arguments).
         agent_kw = {"budget": "flops", "kappa": walk_target} if flops else {}
         plan_kw = {"budget": "flops"} if flops else {}
@@ -2430,6 +2451,8 @@ def _state(env):
                 env.train_loader, group_sensitivity.CALIB_BATCHES, env.conf.device)
             widths, info = plan_targets(model, batches, env._input_shape(), kind(), target, alpha(), min_keep(),
                                         **plan_kw)
+        if two is not None:  # the kind's plan, landed on the params target as well; info gains "both"
+            widths, info = two.plan(env, model, widths, info, walk_target, target)
         mwr = ModelWithRows(model)
         cache[net] = {"widths": widths, "n_rows": max(1, len(mwr.row_to_main_layer) - 1),
                       "idle": 0, "fallback": False, "last_kept": 1.0}
@@ -2484,6 +2507,7 @@ def _state(env):
                 **({"amc": {key: info["amc"][key] for key in ("pick", "episodes", "warmup", "score", "proxy", "seed")}}
                    if info.get("amc") else {}),
                 **({"budget": "flops"} if flops else {}), **({"min_width": floor} if floor > 1 else {}),
+                **({"both": info["both"]["record"]} if info.get("both") else {}),
                 rows={str(r): {"origin": info["origin_widths"].get(r), "target": widths[r],
                                                   "keep": round(info["keeps"][r], 4),
                                                   "sens": float(info["sens"][r])} for r in widths})
@@ -2495,6 +2519,8 @@ def _state(env):
             _grid_round_state(env, net, cache[net], model, info, walk_target, flops)
         if info["kind"] in TILT_KINDS and info["tilt"].get("hold"):  # amendment A1: λ, the params held, the check
             _tilt_hold_report(net, cache[net], info)
+        if two is not None:  # the walk's params cap, the [alloc] both: line and the record, after any grid rounding
+            two.finish(env, net, cache[net], model, info, walk_target)
     elif "grid" in cache[net]:
         _grid_watch(env, cache[net])
     return cache[net]
@@ -2507,6 +2533,9 @@ def action(env, legal, rates, device):
     state = _state(env)
     flops = budget() == "flops"
     kept_now = float(env.flops_ratio() if flops else env.param_ratio())
+    if state.get("both"):  # two budgets: the walk's one measure of both, so a stall above either one is seen
+        from src import two_budget
+        kept_now = two_budget.walk_kept(env, kept_now, env.param_ratio())
     if kept_now > state["last_kept"] + 1e-9:
         state.update(idle=0, fallback=False)
     state["last_kept"] = kept_now

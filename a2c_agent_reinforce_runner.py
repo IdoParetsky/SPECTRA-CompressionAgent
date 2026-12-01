@@ -53,7 +53,12 @@ def _traj_capture(env, step_index, rate, test_new, test_orig):
         "test_origin": float(test_orig),
         "test_dacc_pp": (float(test_new) - float(test_orig)) * 100.0,
     }
-    return eval_topk.capture(env, point)  # unchanged unless SPECTRA_EVAL_TOP5=1
+    point = eval_topk.capture(env, point)  # unchanged unless SPECTRA_EVAL_TOP5=1
+    from src import fortify as fortify_mod
+    if fortify_mod.alloc_both():  # two budgets (default off): the walk's one measure of both, read by the both size point
+        from src import two_budget
+        point = two_budget.capture(env, point)
+    return point
 
 
 def _traj_cut_point(env, step_index, rate, last_test, size_targets, reached):
@@ -133,7 +138,7 @@ def _keep_final_ft_candidates(env, point, candidates, size_points, tau_pp):
         labels.append("val_best")
     for kind, target in size_points:
         label = fortify_mod.size_point_label(kind, target)
-        if label not in candidates and float(point[kind]) <= float(target) + 1e-12:
+        if label not in candidates and fortify_mod.size_point_reached(point, kind, target):
             labels.append(label)
     if labels:
         model = copy.deepcopy(env.current_model).cpu()
@@ -338,7 +343,8 @@ def _final_ft(env, net_path, label, candidate, epochs, save_dir=None, scratch=Fa
         epochs=int(epochs), lr=float(lr), batch=int(loader.batch_size), aug=aug, kd=bool(kd),
         scratch=bool(scratch), schedule=schedule or "cos", warmup=float(warmup) if schedule else 0.0,
         select=select or "train_loss", minutes=round(minutes, 2), **({"graph": True} if graph else {}),
-        **({"scratch_budget": "flops"} if scratch_budget else {}), **top5)
+        **({"scratch_budget": "flops"} if scratch_budget else {}),
+        **fortify_mod.both_targets(label), **top5)  # two budgets: flop_target and param_target of a both:F,P point
     if save_dir:
         traj_models.save_candidate(
             model, traj_models.candidate_stem(save_dir, name, label, point["step"], f"__ft{epochs}"), point,
@@ -400,7 +406,7 @@ def _final_ft_imagenet(env, net_path, label, candidate, model, epochs, lr, save_
         epochs=int(epochs), lr=float(lr), batch=int(batch), aug=f"imn:{out['data']}", kd=False,
         scratch=False, schedule=schedule, warmup=0.0, select="last", minutes=round(minutes, 2),
         imn=out["recipe"], imn_img_s=round(float(out["img_s"]), 1), imn_train_minutes=round(float(out["train_minutes"]), 2),
-        imn_resumed=int(out["resumed"]), imn_epochs=out["timing"], **top5)
+        imn_resumed=int(out["resumed"]), imn_epochs=out["timing"], **fortify_mod.both_targets(label), **top5)
     if save_dir:
         traj_models.save_candidate(
             model, traj_models.candidate_stem(save_dir, name, label, point["step"], f"__ft{epochs}"), point,
@@ -1023,7 +1029,7 @@ def evaluate_model(mode, agent, train_dict=None, test_dict=None, fold_idx="N/A")
                         f"group_first={fortify_mod.ft_group_first_epochs()} "
                         f"val_from_test={utils.val_from_test_fraction():g} "
                         f"batch={env.train_loader.batch_size} "
-                        f"size_points={','.join(f'{k}:{t:g}' for k, t in fortify_mod.eval_size_points()) or 'off'} "
+                        f"size_points={','.join(fortify_mod.size_point_text(k, t) for k, t in fortify_mod.eval_size_points()) or 'off'} "
                         f"final_ft={fortify_mod.eval_final_ft_epochs()}"
                         f"{'+origin' if fortify_mod.eval_final_ft_origin() else ''}"
                         f"{'+kd' if fortify_mod.eval_final_ft_kd() else ''}"
@@ -1081,6 +1087,8 @@ def evaluate_model(mode, agent, train_dict=None, test_dict=None, fold_idx="N/A")
                 proxy_targets = fortify_mod.eval_proxy_fidelity() if traj and mode == EVAL_TEST else ()
                 if traj and mode == EVAL_TEST and fortify_mod.eval_lean_walk() and proxy_targets:
                     raise ValueError("SPECTRA_EVAL_LEAN_WALK does not support SPECTRA_EVAL_PROXY_FIDELITY")
+                if traj and mode == EVAL_TEST and fortify_mod.eval_lean_walk() and any(k == "both" for k, _t in size_points):
+                    raise ValueError("SPECTRA_EVAL_LEAN_WALK does not support a both:F,P size point (two budgets)")
                 proxy_done = set()
                 if mode == EVAL_TEST and fortify_mod.eval_cache_reads():
                     e1_held = _e1_wrap_eval_loaders(env, fortify_mod)  # restored before the final fine-tune
@@ -1233,6 +1241,9 @@ def evaluate_model(mode, agent, train_dict=None, test_dict=None, fold_idx="N/A")
                     sized = fortify_mod.select_size_points(traj_points, size_points)
                     for label, point in sized.items():
                         _print_traj_point(label, os.path.basename(net_path), point)
+                    if fortify_mod.alloc_both():  # two budgets (default off): the landing against both targets, or why not
+                        from src import two_budget
+                        two_budget.landing(env, net_path, traj_points)
                     run_recorder.record(
                         "eval_traj_summary",
                         network=net_path,
