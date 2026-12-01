@@ -105,6 +105,11 @@ target (ties to the milder cut, identity once it is there). Group-once, the reco
 fixed-target landing are the walk's own, so a row differs from greedy / mild only in which groups
 keep being cut. The undershoot makes the walk cross the target before every group has arrived;
 should it still stall above the target for a whole pass, it falls back to the strongest legal cut.
+DEPTH (``src/depth_prune.py``; ``SPECTRA_DEPTH_SHARE`` / ``SPECTRA_DEPTH_BLOCKS``, default off, FLOPs budget only):
+before the plan, whole residual blocks with an identity shortcut are removed from the env's network
+(``depth_prune.apply``, called by ``_state``). The kind then measures and plans the reduced network, with its target
+rescaled so that the final network keeps the same FLOPs as without the flags; the env's ratios stay shares of the
+origin.
 """
 
 from __future__ import annotations
@@ -122,6 +127,7 @@ import numpy as np
 import torch
 
 import src.channel_groups as channel_groups
+import src.depth_prune as depth_prune
 import src.fortify as fortify
 import src.group_sensitivity as group_sensitivity
 import src.pruning as pruning
@@ -1596,7 +1602,10 @@ def save_widths(env, net_path, label, candidate, folder):
     * ``meta``: the network, label, step, landed params and FLOPs ratios, seed, policy, kind and budget; the digests
       of both tables (``table_digest``) and of the candidate's weights (``state_digest``); whether the stall fallback
       fired; and per planned group, in plan order, its key (``group_keys``), row, producers, and origin, planned and
-      cut widths.
+      cut widths. Under DEPTH (``src/depth_prune.py``) also ``depth``, ``depth_prune.apply``'s record: the plan and
+      the groups are then those of the network left after ``depth["blocks"]`` were removed, and the walk is made
+      again by ``SPECTRA_ALLOC_KIND=widths`` on the plan table together with ``SPECTRA_DEPTH_BLOCKS`` set to that
+      list.
 
     The names come from the plan of a copy of the origin (``env.data_dict``'s network, which is not touched). Returns
     the meta, or None after one line when anything fails: a save must not cost the fine-tune. The global RNG is left
@@ -1608,6 +1617,9 @@ def save_widths(env, net_path, label, candidate, folder):
         import src.fortify as fortify_mod
         point, model = candidate["point"], candidate["model"]
         origin = copy.deepcopy(env.data_dict[env.selected_net_path][0])
+        depth = ((getattr(env, "_alloc_walk", None) or {}).get(env.selected_net_path) or {}).get("depth")
+        if depth and depth["blocks"]:  # DEPTH: the plan's rows and names are those of the network left after the blocks
+            origin = depth_prune.remove_blocks(origin, depth["blocks"], check=False)
         plan = group_sensitivity.group_plan(ModelWithRows(origin))
         keys = group_keys(origin, plan)
         names = {id(module): n for n, module in origin.named_modules()}
@@ -1633,6 +1645,7 @@ def save_widths(env, net_path, label, candidate, folder):
                 "state_sha1": state_digest(model),
                 "files": {"plan": os.path.basename(stem) + "__plan.json" if planned is not None else None,
                           "cut": os.path.basename(stem) + "__cut.json"},
+                **({"depth": depth} if depth else {}),  # DEPTH: the removed blocks, for SPECTRA_DEPTH_BLOCKS
                 "groups": groups}
         if planned is not None:
             _write_json(stem + "__plan.json", planned)
@@ -1643,7 +1656,8 @@ def save_widths(env, net_path, label, candidate, folder):
             + (f"plan {len(planned)} names sha {meta['plan_sha1'][:12]}" if planned is not None else "no plan")
             + f" | cut {len(cut)} modules sha {meta['cut_sha1'][:12]} | net sha {meta['state_sha1'][:12]} | "
             f"{sum(g['plan'] is not None and g['cut'] != g['plan'] for g in groups)} of {len(groups)} groups off "
-            f"their planned width | {folder}")
+            f"their planned width | {folder}"
+            + (f" | after {len(depth['blocks'])} blocks removed: {depth['blocks']}" if depth else ""))
         return meta
     except Exception as error:  # noqa: BLE001 - the save must not cost the eval
         utils.print_flush(f"[eval] widths save failed for {label} {name}: {type(error).__name__}: {error}; continuing")
@@ -2004,12 +2018,14 @@ def grid_round_widths(planned, grids, kept_of, target, priority=None, fixed=(), 
     return widths, {"kept": kept, "snapped": snapped, "down": sum(down.values()), "up": sum(up.values())}
 
 
-def _grid_round_state(env, net, entry, model, info, walk_target, flops):
+def _grid_round_state(env, net, entry, model, info, walk_target, flops, of_origin=1.0):
     """``SPECTRA_ALLOC_GRID_ROUND``: ``entry``'s plan on the walk's grid (``walk_grids``, ``grid_round_widths``) on the
     budget's cost model (``plan_agent.ParamModel`` / ``FlopModel``), measured on the origin ``model``; logged, recorded,
     and kept in ``entry["grid"]`` for ``_grid_watch``. Inner's held streams stay whole, as does every group a widths
     table leaves at its origin width; no group steps below the plan floors (``min_keep``,
-    ``fortify.plan_min_width``)."""
+    ``fortify.plan_min_width``). ``of_origin`` (1.0; under DEPTH the share of the origin's budget that ``model``, the
+    network left after the blocks, holds) only turns the ratios of the line and the record into shares of the
+    origin; ``walk_target`` and the rounding are in ``model``'s own."""
     from src import plan_agent
     if fortify.action_menu() == "budget":
         utils.print_flush("[alloc] WARNING grid round skipped: SPECTRA_ACTION_MENU=budget prices each cut on the net "
@@ -2038,16 +2054,17 @@ def _grid_round_state(env, net, entry, model, info, walk_target, flops):
     grid = [float(rates[i]) for i in sorted(rates)]
     unit = "FLOPs" if flops else "params"
     utils.print_flush(
-        f"[alloc] grid round: {moved} groups moved; predicted x{report['kept']:.3f} of the {unit} (walk target "
-        f"x{walk_target:.3f}); grid {grid}"
+        f"[alloc] grid round: {moved} groups moved; predicted x{report['kept'] * of_origin:.3f} of the {unit} (walk "
+        f"target x{walk_target * of_origin:.3f}); grid {grid}"
         + ("" if report["kept"] <= walk_target + 1e-9 else
            "; WARNING: no grid plan at or below the walk target, the stall fallback stays the safety net"))
     try:
         import src.run_recorder as run_recorder
         run_recorder.record(
             "alloc_grid_round", network=str(net), kind=info["kind"], budget="flops" if flops else "params",
-            walk_target=walk_target, kept=report["kept"], plan_kept=float(cost.kept(planned)),
-            walk_kept=float(cost.kept({row: walks[row]["walk"] for row in planned})), moved=moved,
+            walk_target=walk_target * of_origin, kept=report["kept"] * of_origin,
+            plan_kept=float(cost.kept(planned)) * of_origin,
+            walk_kept=float(cost.kept({row: walks[row]["walk"] for row in planned})) * of_origin, moved=moved,
             down=report["down"], up=report["up"], rates=grid, passes=passes,
             rows={str(r): {"origin": cost.widths0[r], "plan": planned[r], "walk": walks[r]["walk"],
                            "grid": rounded[r], "cuts": walks[r]["grid"].get(rounded[r])} for r in planned})
@@ -2387,11 +2404,15 @@ def fallback_plan(env, target, flops, agent_kw, plan_kw):
 def _state(env):
     """Per-network plan, measured on the origin the first time the network comes round; under
     ``SPECTRA_ALLOC_GRID_ROUND`` put on the walk's grid (``_grid_round_state``) and checked at every later call
-    (``_grid_watch``)."""
+    (``_grid_watch``). Under DEPTH (``depth_prune.enabled``, default off) ``depth_prune.apply`` first removes whole
+    residual blocks from the env's network; the plan is then made on what is left, to a target rescaled by the share
+    of the FLOPs left (``left``), while the plan line and the ``alloc_plan`` record stay shares of the origin."""
     cache = getattr(env, "_alloc_walk", None)
     if cache is None:
         cache = env._alloc_walk = {}
     net = env.selected_net_path
+    if net in cache and cache[net].get("depth"):  # DEPTH: a reset since the plan has reloaded the origin's blocks
+        depth_prune.reapply(env, cache[net]["depth"])
     if net not in cache:
         model = env.current_model.to(env.conf.device)
         flops = budget() == "flops"
@@ -2399,6 +2420,13 @@ def _state(env):
         if flops:
             walk_target = flops_walk_target(env)
         target = walk_target - undershoot()
+        aim, left, depth = target, 1.0, None  # the plan target as a share of the origin; the FLOPs left after DEPTH
+        if depth_prune.enabled():  # DEPTH (default off): whole residual blocks are removed before the kind plans
+            depth = depth_prune.apply(env, walk_target, budget())
+            model, left = env.current_model.to(env.conf.device), depth["kept"]
+            # the plan and its cost models measure the reduced network: its targets are shares of that network
+            walk_target, target = walk_target / left, target / left
+            depth["target"] = target
         # Under the params budget every call below is the one ``tests/test_plan_agent.py`` fakes (no extra arguments).
         agent_kw = {"budget": "flops", "kappa": walk_target} if flops else {}
         plan_kw = {"budget": "flops"} if flops else {}
@@ -2433,6 +2461,9 @@ def _state(env):
         mwr = ModelWithRows(model)
         cache[net] = {"widths": widths, "n_rows": max(1, len(mwr.row_to_main_layer) - 1),
                       "idle": 0, "fallback": False, "last_kept": 1.0}
+        kept = info["kept"]
+        if depth is not None:  # DEPTH: kept for save_widths and reapply; the plan's kept share, of the origin
+            cache[net]["depth"], kept = depth, info["kept"] * left
         keeps = sorted(info["keeps"].values())
         source = (f"widths of {os.path.basename(os.environ.get('SPECTRA_ALLOC_WIDTHS', ''))}"
                   if info["kind"] == "widths" else f"{info['kind']} alpha={info['alpha']:g}")
@@ -2454,21 +2485,23 @@ def _state(env):
             sample = info["sample"]
             source = (f"sample around {sample['around']} sigma={sample['sigma']:g} seed={sample['seed']} "
                       f"alpha={info['alpha']:g}")
-        aimed = f"(target x{target:.3f} = walk target − {undershoot():g})"
+        aimed = f"(target x{aim:.3f} = walk target − {undershoot():g})"
         if info["kind"] in TILT_KINDS:  # SAMENET: the base table, where the scores come from, the size bisected to
             tilt = info["tilt"]
             source = (f"tilt of {os.path.basename(tilt['base'])}, "
                       + (f"z from {os.path.basename(tilt['source']['path'])}" if tilt["source"]["z"] == "file"
                          else f"z drawn sigma={tilt['source']['sigma']:g} seed={tilt['source']['seed']}"))
             if tilt["target"] == "base":
-                aimed = f"(target x{info['target']:.3f} = the base plan's size)"
+                aimed = f"(target x{info['target'] * left:.3f} = the base plan's size)"
         utils.print_flush(
             f"[alloc] {os.path.basename(str(net))}: {source} plan keeps "
-            f"x{info['kept']:.3f} of the {'FLOPs' if flops else 'params'} {aimed} over "
+            f"x{kept:.3f} of the {'FLOPs' if flops else 'params'} {aimed} over "
             f"{len(widths)} groups; group keep min {keeps[0]:.2f} median {statistics.median(keeps):.2f} "
             f"max {keeps[-1]:.2f}" + (f"; {info['held']} coupled groups held at full width" if info["held"] else "")
             + (f"; {info['unnamed']} groups not named in the table, kept whole" if info.get("unnamed") else "")
-            + (f"; group width floor {floor}" if floor > 1 else ""))
+            + (f"; group width floor {floor}" if floor > 1 else "")
+            + (f"; depth: {len(depth['blocks'])} blocks removed first, FLOPs x{left:.4f} left; the plan's own target "
+               f"is x{target:.3f} of that network and it keeps x{info['kept']:.3f} of it" if depth is not None else ""))
         if fortify.cut_rank():
             utils.print_flush(
                 f"[alloc] cut ranking: {fortify.cut_rank()}"
@@ -2477,13 +2510,14 @@ def _state(env):
         try:
             import src.run_recorder as run_recorder
             run_recorder.record(
-                "alloc_plan", network=str(net), kind=info["kind"], alpha=info["alpha"], target=target,
-                kept=info["kept"], **({"sample": info["sample"]} if info.get("sample") else {}),
+                "alloc_plan", network=str(net), kind=info["kind"], alpha=info["alpha"], target=aim,
+                kept=kept, **({"sample": info["sample"]} if info.get("sample") else {}),
                 **({"randbest": {key: info["randbest"][key] for key in ("pick", "n", "score", "proxy", "sigma", "seed")}}
                    if info.get("randbest") else {}),
                 **({"amc": {key: info["amc"][key] for key in ("pick", "episodes", "warmup", "score", "proxy", "seed")}}
                    if info.get("amc") else {}),
                 **({"budget": "flops"} if flops else {}), **({"min_width": floor} if floor > 1 else {}),
+                **({"depth": depth} if depth is not None else {}),
                 rows={str(r): {"origin": info["origin_widths"].get(r), "target": widths[r],
                                                   "keep": round(info["keeps"][r], 4),
                                                   "sens": float(info["sens"][r])} for r in widths})
@@ -2492,7 +2526,7 @@ def _state(env):
         if info["kind"] in TILT_KINDS:  # SAMENET: the group order, the scores, the keeps, the plan's params and FLOPs
             _tilt_report(net, info, flops)
         if fortify.alloc_grid_round():
-            _grid_round_state(env, net, cache[net], model, info, walk_target, flops)
+            _grid_round_state(env, net, cache[net], model, info, walk_target, flops, left)
         if info["kind"] in TILT_KINDS and info["tilt"].get("hold"):  # amendment A1: λ, the params held, the check
             _tilt_hold_report(net, cache[net], info)
     elif "grid" in cache[net]:
