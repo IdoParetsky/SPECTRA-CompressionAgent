@@ -14301,4 +14301,74 @@ All picks sit at FLOPs 0.198-0.200. Against the base plan, the picks keep params
 
 **Next, as set before the read.** PG-IS-SELECTION: the same-network side idea closes as posed. The paper reports the rule's best of K as the strongest same-loop rule where per-network search is allowed. Agent work goes to the transfer proposer: the AGENT-V2 retrain, carrying hec_kp on the blending line (§479), and the judge.
 
-Next §481.
+## 481. (C2-RT: queue row C2-RT, registered 28 Nov 14:58 IST before any C2-RT code; the pre-train check FAILED by its bar and was waived by Ido (decision P1 A, 28 Nov 17:09 IST); amendment 1 (the size check in warn mode, 0.10-point bar) before any resubmit; code tree_v43 = tree_v42 + `src/plan_agent.py` 9a6432ce, `src/plan_trainer.py` d693f9f1, `src/plan_proxies.py` 88e7d290, `src/fortify.py` 871123f4, `tests/test_c2_probe_reward.py` fbc8fc54; submit `scripts/_tmp_s28nov_c2_submit.sh` 0654278f; evaluation `scripts/_tmp_s29nov_c2eval.sh` c3074c7a, reader `scripts/_tmp_s29nov_c2eval_read.py` 033ef393, guard `scripts/_tmp_s29nov_c2eval_guard.sh` 48c1d76e, launcher `scripts/_tmp_s29nov_c2eval_launch.sh` 9049b9c7; six trains on FINAL-SW's 49 SW networks: C2-CUT done 29 Nov 09:52-19:35 IST, C2-PR done 30 Nov 23:34 to 1 Dec 06:13 IST after four preemptions and two node failures, each resumed from the seed's own trainer state; evaluation: parity smoke 24577168 EQUAL to FIN-RAR's, smokes 24592798 (C2-CUT) and 24655847 (C2-PR), cells 24593471-24593554 and 24655970-24656032, all 109 jobs COMPLETED; C2-CUT read 30 Nov 05:06 IST, C2-PR read 1 Dec 09:05 IST; output `scratch_audit/s29nov_c2eval_read_c2pr.txt`; 198 GPU-h) — **Does retraining the final agent on the rule's measurement, with a reward read after a 125-step recovery, bring it level with or above the strongest rule at equal FLOPs? No. On T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45, the retrained agent (C2-PR) trails rarF by TEST 5k −1.819 [−4.228, −0.135] (val −2.158, 10k −1.988): C2-BEHIND. Against the same retrain with the old cut reward (C2-CUT) it reads −1.160 [−3.838, +0.630] (val −1.150, 10k −1.155): PR-HURTS. One run carries much of both means: on VGG-16-BN at FLOPs 0.20, seed 42's network never left chance in its 100-epoch recovery (TEST 5k 0.012). Without that one run, a diagnostic after the read and not a call, C2-PR would trail rarF by about −0.59 and sit about +0.07 from C2-CUT [H]. Either way the retrain does not reach the rule. C2-CUT, which plays the rule's threshold entry in 99-100 % of its plans, trails rarF by −0.659 [−1.115, −0.263], and at FLOPs 0.20, the budget the retrain aimed at, both arms stay about a point or more behind, where the final agent was (§464).** PRELIM.
+
+**Question.** The final agent trails rarF at FLOPs 0.20 by −1.14 [−2.03, −0.09] (§464), a budget outside its training range. Its reward, the cut's val accuracy, reads deep cuts near chance (§473). §461 measured a reward that reads plans after 125 steps of a gentle recovery and ranks them at τ +0.483 against +0.199 for the cut. C2-RT asks whether that reward, with the rule's measurement in training, the upgraded learner (hec_kp; §473, §475, §479) and the size check, lifts the final agent level with or above the strongest rule at equal FLOPs. C2-CUT, the same retrain with the old reward, separates the reward from the rest of the change.
+
+**Method.**
+- **Training.** FINAL-SW's line (MENU's m1f line: FLOPs budget, residual on floored sens with zmax 0.3, K 8, per-instance advantage normalization, the menu sens / uniform / sens_cost / sens_thresh) on FINAL-SW's 49 SW networks, seeds 42, 43 and 44 per arm. Both arms add SPECTRA_SENS_BN_RECAL=8, hec_kp (menu bound 4, entropy 0.05, κ bins, split, averaged weights at decay 0.999 with a warm-up, cosine lr, budgets 0.45 and 0.20-0.50) and the size check in warn mode (amendment 1).
+- **Rewards.** C2-PR: pr125, each plan cut for real, recovered for 125 SGD steps at a constant lr 0.01 with the 2-epoch probe's recipe (batch 256, augmented loader) and read on the val half; 3,000 instances per seed, by the registered 40-hour rule. C2-CUT: the cut's val accuracy; 24,000 instances per seed.
+- **Evaluation.** FIN-RAR's protocol: each seed's averaged weights on T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45, recalibration on, AGT-RAR2's 54 plan settings changed only by the policy, the tree and the job name; G2 recovery (100 epochs, keep-last). A parity smoke on tree_v43 reproduced FIN-RAR's final-agent smoke exactly (TEST, val, params, FLOPs, origin).
+- **Calls (registered; TEST 5k; per group the mean of the three seeds; bootstrap over networks, 2,000 draws, seed 0).** (1) C2-PR − rarF over the 18 groups: C2-AHEAD if at least +0.30 with the lower end above 0; C2-BEHIND if at most −0.30 or the upper end below 0; C2-LEVEL otherwise. (2) C2-PR − C2-CUT: PR-HELPS, PR-HURTS or PR-LEVEL by the same thresholds.
+
+**The calls. C2-BEHIND; PR-HURTS.**
+
+| quantity (18 groups; 9 per point) | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|
+| **C2-PR − rarF (call 1), all** | **−1.819 [−4.228, −0.135]** | −2.158 | −1.988 |
+| C2-PR − rarF, FLOPs 0.20 | −3.444 [−8.328, −0.367] | −3.663 | −3.554 |
+| C2-PR − rarF, FLOPs 0.45 | −0.193 [−0.709, +0.316] | −0.653 | −0.423 |
+| **C2-PR − C2-CUT (call 2), all** | **−1.160 [−3.838, +0.630]** | −1.150 | −1.155 |
+| C2-PR − C2-CUT, FLOPs 0.20 | −2.292 [−7.655, +1.035] | −2.193 | −2.243 |
+| C2-PR − C2-CUT, FLOPs 0.45 | −0.027 [−0.470, +0.436] | −0.107 | −0.067 |
+| C2-CUT − rarF, all | −0.659 [−1.115, −0.263] | −1.008 | −0.833 |
+| C2-CUT − rarF, FLOPs 0.20 | −1.153 [−1.893, −0.472] | −1.470 | −1.311 |
+| C2-CUT − rarF, FLOPs 0.45 | −0.165 [−0.457, +0.101] | −0.546 | −0.356 |
+| C2-PR − the final agent with the measurement (§464), all | −1.301 [−3.883, +0.386] | −1.312 | −1.306 |
+| C2-PR − the final agent, FLOPs 0.20 | −2.304 [−7.431, +0.673] | −2.432 | −2.368 |
+| C2-PR − the final agent, FLOPs 0.45 | −0.299 [−1.253, +0.445] | −0.192 | −0.245 |
+| C2-CUT − the final agent, all | −0.141 [−0.985, +0.597] | −0.161 | −0.151 |
+| C2-CUT − the final agent, FLOPs 0.20 | −0.012 [−1.186, +0.898] | −0.239 | −0.125 |
+| C2-CUT − the final agent, FLOPs 0.45 | −0.271 [−1.073, +0.467] | −0.084 | −0.178 |
+
+Per group, each arm minus rarF, TEST 5k (mean of three seeds):
+
+| network | C2-PR, 0.20 | C2-CUT, 0.20 | C2-PR, 0.45 | C2-CUT, 0.45 |
+|---|---|---|---|---|
+| DenseNet-40 | +1.27 | −1.66 | +0.92 | −0.13 |
+| MobileNetV2 ×0.75 | −0.89 | −0.39 | +0.39 | +0.61 |
+| MobileNetV2 ×1 | −0.89 | +0.11 | −1.21 | −0.18 |
+| ResNet-20 ×12 | −0.96 | −0.65 | +0.11 | −0.72 |
+| ResNet-20 ×8 | −1.41 | −1.97 | −0.97 | −0.06 |
+| ResNet-56 ×4 | −3.83 | −3.12 | −1.55 | −0.99 |
+| ResNet-56 ×8 | −2.18 | −0.87 | −0.07 | −0.01 |
+| VGG-16-BN | −22.32 (one seed at chance) | +0.44 | +0.33 | −0.07 |
+| VGG-19-BN | +0.20 | −2.27 | +0.32 | +0.07 |
+
+**Reported beside.**
+- **One recovery that never left chance [V].** On VGG-16-BN at FLOPs 0.20, C2-PR's seed 42 (job 24655995) ends at TEST 5k 0.012 and val 0.008: its final fine-tune's loss never went below 4.605 (ln 100) in 100 epochs. Its plan is not degenerate. The widths are 17, 40, 25, 60, 85, 97, 124, 405, 313, 60, 51, 81, 194, 301 and 512 of 64, 64, 128, 128, 256 ×3 and 512 ×8 (params ×0.150, FLOPs ×0.1999), every group above the width floor of 2. Seeds 43 and 44 on the same group reach 0.678 and 0.673, and C2-CUT's three seeds 0.678-0.686. Its first and third convolutions (17 of 64, 25 of 128) are narrower than C2-CUT's seed 42 (27 and 61). Whether the G2 recipe cannot train these widths or this run drew badly is open [U]: the same widths have not been run again. No other group of either arm differs from rarF by more than 3.9 points.
+- **Diagnostic without that run (after the read; not a call; it shows what the means rest on) [H].** With the group's other two seeds, C2-PR − rarF is about −0.59 overall and about −0.99 at FLOPs 0.20, and C2-PR − C2-CUT is about +0.07 overall and +0.16 at 0.20. Call 1 reads behind either way; call 2's PR-HURTS rests on this one run. Computed from the reader's two-decimal group values, with no interval.
+- **Size.** Every pair is at equal FLOPs (|Δ| at most 0.0029 against rarF). C2-PR keeps rarF's parameters (+0.005 of the params ratio on average; +0.013 at 0.20 and −0.003 at 0.45; rarF keeps over 10 % more in 4 of 18 pairs) and 1.117× C2-CUT's. C2-CUT keeps 0.023 less than rarF (rarF over 10 % more in 7 of 18 pairs).
+- **Menu shares.** C2-PR plays sens_cost 0.675 and 0.697 and sens_thresh 0.297 and 0.303 (FLOPs 0.20 and 0.45), sens 0.028 and 0.000. C2-CUT plays sens_thresh 0.992 and 1.000. The final agent plays sens 0.31, sens_cost 0.60 and sens_thresh 0.07-0.08. The new reward moved the policy off the threshold entry towards the cost-aware rule, the choice §464 found to transfer badly. The old reward collapsed it onto the threshold entry.
+- **C2-CUT is the rule's entry plus the agent's adjustments, and it trails the rule.** Playing the threshold entry at 0.99-1.00, C2-CUT still trails rarF by −0.659 [−1.115, −0.263], −1.153 at FLOPs 0.20. What it adds to the entry (the residual with zmax 0.3, and the floor) keeps fewer parameters at equal FLOPs, where rarF's own gain is parameters (§448) [H].
+- **Trains.** C2-PR's seed 43 was preempted three times and seed 42 once, and seed 44 lost its node twice (30 Nov 14:46 and 15:00 IST). Each was resumed by the manager from the seed's own trainer state, within the registered eight requeues per seed. C2-CUT ran its 24,000 instances with no requeue. C2-PR's averaged weights cover 750 updates; the decay's warm-up, (1 + t)/(10 + t), stays below 0.999 throughout, so the start weights carry no weight [V, code].
+- **The waived check and the trainer's cut [R, queue row C2-RT].** Before any train, the check that pr125 reproduces TRACE's step-125 reads failed its 1.5-point bar by 0.18 points on VGG-11-BN, from a cut that differs from the walk's; Ido waived it (P1 A). The trainer's rewards, cut and pr125 alike, score a plan's target widths, while the evaluation recovers the walk's state at the size point. For most families the two keep similar allocations (cosine about 0.95), for VGG less (0.70) [H]. Part of what pr125 taught may not reach the network the evaluation recovers.
+- **Cost.** 198 GPU-h: trains 176.0 (C2-PR 143.7, C2-CUT 32.3, with smokes and lost segments), evaluations 22.1, the check and its diagnostic 0.2; registered at most about 185.
+
+**Reading.**
+- **The retrain does not reach the strongest rule (registered).** C2-BEHIND holds with or without the dead recovery. At FLOPs 0.20, where the retrain aimed, C2-CUT stays −1.15 behind rarF and C2-PR about −1.0 without the dead run [H], where the final agent was (−1.14, §464). At 0.45 both arms are within 0.2 of the rule.
+- **The new reward changes the policy, not the result.** pr125 moved the menu off the threshold entry and kept rarF's parameters at equal FLOPs. On TEST it is level with the old reward at best (about +0.07 without the dead run [H]) and, by the registered read, worse (PR-HURTS).
+- **A correction learned on the training families does not add to the rule on unseen ones [H].** C2-CUT is the threshold rule's plan plus the agent's adjustments, and it loses 0.66 to the rule. With §464 (which rule to play), §467 (which plan) and §468 (which size), this is the fourth learned choice that fails to transfer as a gain.
+- **By the follow-up set before the read.** PR-HURTS: the short read does not teach the transfer agent at this length, and the agent program says so plainly. No pr<S> train follows from this row. C2-AHEAD did not happen, so the sealed read's agent arm stays the final agent of record (D7-3, Ido's decision).
+
+**Scope.** T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45; three training seeds per arm and one evaluation per plan setting; C2-PR trained 3,000 instances, one eighth of C2-CUT's length; the pre-train check waived; G2 recovery.
+
+**Not supported by this section:**
+- "a recovery-aligned reward cannot teach a transfer agent": one reward, one length (3,000 instances), one line;
+- "the retrained agent is behind the rule at every budget": at FLOPs 0.45, C2-PR − rarF is −0.193 [−0.709, +0.316];
+- any claim from the diagnostic without the dead run;
+- any claim about the sealed networks.
+
+**Next, as set before the read.** PR-HURTS: the agent program says plainly that the short read does not teach the transfer agent at this length. The sealed read waits on Ido's D7-3 with the final agent of record.
+
+Next §482.
