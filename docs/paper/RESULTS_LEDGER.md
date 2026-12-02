@@ -14593,4 +14593,76 @@ Per group, UNI minus each comparator, TEST 5k (mean of three seeds):
 
 **Next, as set before the read.** The new-decision studies carry the agent program: DEPTH-AG's 142 training cells are queued behind UNI's (its read runs when every cell has ended), and TWO-B's cells follow.
 
-Next §486.
+## 486. (DEPTH-AG: queue row DEPTH-AG, registered 2 Dec 14:05 IST (commit ef89699) before any DEPTH-AG code, the follow-up §484 set before its read, under Ido's 1 Dec word ("benchmark a depth-enabled agent versus a rule that could remove entire blocks too"); no new code in the tree: tree_v44 (§484's), SPECTRA_DEPTH_SHARE per arm; stage 0 scripts written by the implementer from the row and reviewed by science (`s2dec_dag_blocks.py` 1926dfa7, `s2dec_dag_submit.py` 205f3c94, `s2dec_dag_states.sh` aaa3ebdd, driver `s2dec_dag_blocks_run.sh` 96e33a8c); reader `s2dec_dag_read.py` 25525031, stamped before any DEPTH-AG cell finished (commit de6ceea), which also trains the agent; gate PASS by hand 2 Dec 14:46 IST (smokes 25042288, 25042289); 142 cells 25043144-25043487 at nice 7, four preempted at about 20:07 IST and resubmitted once each after the reason was registered (25063822-25063826); 12 of DEPTH's cells reused for the two training networks DEPTH had run; all 156 stage 0 cells COMPLETED by 21:44 IST; read by science 21:45 IST; output `scratch_audit/s2dec_dag_read_out.txt`; 23.7 GPU-h) — **Does a frozen agent that chooses each network's depth share (none, 0.25 or 0.50 of the FLOPs cut taken as whole blocks; the recalibrated threshold rule narrows the rest) beat the rule alone, and does it add anything over a depth rule keyed on block type from the same data? Neither, by the registered thresholds. On T1's 6 held-out CIFAR-100 networks with removable blocks at FLOPs 0.20 and 0.45, DEPTH-AG minus the rule alone is TEST 5k +0.845 [−0.420, +2.604] (val +1.121, 10k +0.983): LEVEL. The mean is above the +0.30 bar, but the interval includes zero. Against the block-type rule (RF-A: BasicBlock and WideBasic 0.50, InvertedResidual none) it is −0.044 [−0.132, +0.000] (val −0.052, 10k −0.048): RULE-SELECTION. The agent makes RF-A's choice on 11 of 12 groups, with all three policy seeds alike; on these networks it acts as the family rule. One network carries the gain: ResNet-56 ×4 gives +7.64 at FLOPs 0.20 and +2.42 at 0.45, and without it the agent is +0.01 over the other 10 groups (a diagnostic after the read).** PRELIM.
+
+**Question.** Removing whole blocks before the rule narrows the rest is level with the rule as one fixed share, but chosen per network on val it shows room above the rule (§484: +1.07 at FLOPs 0.20). The follow-up set before §484's read was a depth-aware agent. Trained only on T1's training networks, frozen, does it choose the share well on networks it never saw, and is it more than a rule keyed on the network's block type?
+
+**Method.**
+- **Stage 0 (training outcomes).** T1's 39 training networks were checked on the login node for blocks that can be replaced by their shortcut: 26 have them (18 BasicBlock ResNets, 5 MobileNetV2, 3 WRNs), 13 have none. For each of the 26 networks × FLOPs 0.20 and 0.45, three cells: the rule alone (r47), share 0.25 (d25s47), share 0.50 (d50s47); recalibration on, G2 recovery (100 epochs, keep-last), seed 47, each from a recorded rarF cell of the same family as template (§448). 52 training contexts × 3 arms = 156 cells: 142 new, 12 reused from DEPTH, 2 smokes. No held-out or sealed network.
+- **The agent.** A linear softmax over the three shares, a bias per share, on 14 standardized features read before any recovery: for each of 0.25 and 0.50, the share of removable blocks removed, the FLOPs share removed, the sum and maximum lesion score, and the rescaled width target; then the count of removable blocks, the mean lesion score, log params and the budget. REINFORCE with a per-context mean baseline, entropy 0.01, lr 0.05, 3,000 updates. The reward is the paired val change after full recovery (val(share) − val(rule alone)). Seeds 42-44. Frozen; argmax at evaluation. No TEST value enters training, features, comparators or any choice.
+- **Evaluation.** DEPTH's recorded cells (§484, two seeds per arm, never re-run) on T1's 6 held-out CIFAR-100 networks with removable blocks (MobileNetV2 ×0.75 and ×1; ResNet-20 ×8 and ×12; ResNet-56 ×4 and ×8) × FLOPs 0.20 and 0.45 = 12 groups. DenseNet-40, VGG-16-BN and VGG-19-BN have no removable block; every arm equals the rule there, so they are reported, not pooled.
+- **Comparators.** R0 = the rule alone; R50 = share 0.50 everywhere; RF-A = per block type and budget, the share with the largest mean paired val in stage 0; RF-B = the same from DEPTH's screen val, in-sample (beside only); the val-oracle = per group, the share with the best val in DEPTH's cells (§484's ceiling).
+- **Calls (registered; §449's thresholds; TEST 5k over the 12 groups; 95 % bootstrap over the 6 networks, 2,000 draws, seed 0).** (1) DEPTH-AG − R0: AHEAD if at least +0.30 with the lower end above 0; BEHIND if at most −0.30 or the upper end below 0; LEVEL otherwise. (2) DEPTH-AG − RF-A: AGENT-ADDS, RULE-SELECTION (level) or AGENT-LOSES by the same thresholds.
+
+**The calls. LEVEL; RULE-SELECTION.**
+
+| comparison (12 groups; 6 per budget) | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|
+| **DEPTH-AG − R0 (call 1), all** | **+0.845 [−0.420, +2.604]** | +1.121 | +0.983 |
+| DEPTH-AG − R0, FLOPs 0.20 | +1.292 [−0.617, +3.892] | +1.557 | +1.424 |
+| DEPTH-AG − R0, FLOPs 0.45 | +0.398 [−0.228, +1.210] | +0.685 | +0.542 |
+| **DEPTH-AG − RF-A (call 2), all** | **−0.044 [−0.132, +0.000]** | −0.052 | −0.048 |
+| DEPTH-AG − RF-A, FLOPs 0.20 | +0.000 (same choices) | +0.000 | +0.000 |
+| DEPTH-AG − RF-A, FLOPs 0.45 | −0.088 [−0.265, +0.000] | −0.105 | −0.097 |
+| DEPTH-AG − R50 (beside), all | +0.405 [−0.088, +0.974] | +0.429 | +0.417 |
+| DEPTH-AG − RF-B (beside), all | −0.044 [−0.132, +0.000] | −0.052 | −0.048 |
+| RF-A − R0 (beside), all | +0.889 [−0.420, +2.604] | +1.173 | +1.031 |
+| R50 − R0 (beside), all | +0.440 [−1.043, +2.290] | +0.692 | +0.566 |
+| val-oracle − R0 (beside), all | +1.043 [−0.023, +2.687] | +1.293 | +1.168 |
+| val-oracle − R0, FLOPs 0.20 | +1.600 [+0.072, +4.075] | +1.795 | +1.697 |
+
+Per group: the rule alone's TEST 5k, then each arm's choice and its TEST 5k minus the rule's (DEPTH-AG: the mean over its three policy seeds, which chose alike in every group):
+
+| network | budget | rule TEST | R50 | RF-A | val-oracle | DEPTH-AG |
+|---|---|---|---|---|---|---|
+| MobileNetV2 ×0.75 | 0.20 | 71.99 | −2.11 | none, 0 | none, 0 | none, 0 |
+| MobileNetV2 ×1 | 0.20 | 72.22 | −1.69 | none, 0 | none, 0 | none, 0 |
+| ResNet-20 ×12 | 0.20 | 52.35 | −1.85 | 0.50, −1.85 | none, 0 | 0.50, −1.85 |
+| ResNet-20 ×8 | 0.20 | 43.85 | +0.43 | 0.50, +0.43 | 0.50, +0.43 | 0.50, +0.43 |
+| ResNet-56 ×4 | 0.20 | 30.03 | +7.64 | 0.50, +7.64 | 0.50, +7.64 | 0.50, +7.64 |
+| ResNet-56 ×8 | 0.20 | 55.30 | +1.53 | 0.50, +1.53 | 0.50, +1.53 | 0.50, +1.53 |
+| MobileNetV2 ×0.75 | 0.45 | 73.58 | −1.04 | none, 0 | none, 0 | none, 0 |
+| MobileNetV2 ×1 | 0.45 | 74.47 | −0.55 | none, 0 | none, 0 | none, 0 |
+| ResNet-20 ×12 | 0.45 | 61.57 | −0.67 | 0.50, −0.67 | 0.50, −0.67 | 0.50, −0.67 |
+| ResNet-20 ×8 | 0.45 | 53.69 | +0.64 | 0.50, +0.64 | 0.50, +0.64 | 0.50, +0.64 |
+| ResNet-56 ×4 | 0.45 | 45.37 | +2.42 | 0.50, +2.42 | 0.50, +2.42 | 0.50, +2.42 |
+| ResNet-56 ×8 | 0.45 | 64.38 | +0.53 | 0.50, +0.53 | 0.50, +0.53 | none, 0 |
+
+**Reported beside.**
+- **Training.** The three seeds' argmax choices over the 52 training contexts: rule alone 24-25, share 0.50 19-20, share 0.25 8. Mean training reward (argmax) +0.638 to +0.645 val points, against +0.734 for the per-context val-best (an in-sample ceiling). The agent never chooses depth on a MobileNetV2 (10 of 10 training contexts rule alone, as their paired val says: −0.02 to −2.34) At FLOPs 0.20 it chooses 0.25 or 0.50 on all 18 BasicBlock contexts. At 0.45 it removes blocks on 7 of 18, mostly the thin ones (ResNet-20 at widths 4-10 and ResNet-56 ×6, plus ResNet-20 ×16 on CIFAR-100; seed 42 adds ResNet-20 on CIFAR-100), and keeps the rule alone on the wider and deeper ones. RF-A, from the same data: BasicBlock 0.50 and WideBasic 0.50 at both budgets, InvertedResidual none.
+- **Where the agent departs from RF-A.** Only ResNet-56 ×8 at FLOPs 0.45, where it keeps the rule alone and RF-A's 0.50 is +0.53. Against the val-oracle it departs twice: ResNet-20 ×12 at 0.20 (both the agent and RF-A take 0.50, −1.85; the oracle keeps the rule) and that same ResNet-56 ×8 cell.
+- **Room above the family rule.** The val-oracle minus RF-A is +0.154 pooled (+0.308 at 0.20, +0.000 at 0.45; the difference of the two rows above, a ceiling with in-sample val). Within these three shares, a per-network choice has little left above a block-type rule.
+- **One network (a diagnostic after the read, not a call).** ResNet-56 ×4, whose rule-alone TEST is 30.03 at FLOPs 0.20, gives +7.64 and +2.42. Over the other 5 networks (10 groups) DEPTH-AG − R0 is +0.008. RF-A − R0 is +0.061 on the same 10 groups.
+- **ResNet-20 ×4 CIFAR-100 at 0.45 (beside, in no training catalog).** Every arm chooses 0.50: +3.10 over the rule (val +2.62, 10k +2.86).
+- **Size.** Every pair is at equal FLOPs (|Δ| at most 0.0012). The agent's choices keep 0.0203 more of the params ratio than the rule's, RF-A's 0.0206 more, R50's 0.0113 more.
+- **No dead recovery [V].** None among stage 0's 156 cells or the evaluation groups' arms. One stage 0 cell removed no block (WRN-16-4 at 0.45, share 0.25: no block fits the share) and equals its rule cell. It is flagged and kept.
+- **Cost.** 23.7 GPU-h for stage 0 (the two smokes, 142 cells and 4 resubmits); the evaluation reused DEPTH's cells.
+
+**Reading.**
+- **The depth agent ties the rule alone and equals a block-type rule (registered).** By the thresholds set before the read, call 1 is LEVEL (the mean clears the +0.30 bar, the interval does not clear zero) and call 2 is RULE-SELECTION. On the held-out networks the agent acts as a block-type rule. A two-line rule built from the same 52 training outcomes makes the same choice on 11 of 12 groups and is +0.04 better on the twelfth. In training the agent learned one thing more, keeping wide ResNets whole at FLOPs 0.45. On the one held-out cell where that showed (ResNet-56 ×8 at 0.45), it cost 0.53.
+- **By the letter of the follow-up set before the read.** Neither AHEAD branch holds, so the registered reading is "the depth choice does not transfer from T1's catalog." The per-group table makes it narrower: the choice does transfer, as a block-type rule's would, while a gain over the rule alone is not established on 6 networks, and one network carries almost all of it.
+- **This decision has little room for an agent [H].** Within the three shares, the per-network val-oracle is only +0.15 above the block-type rule. So no learner over this action can be much more than that rule on these networks. An agent's edge, if any, needs an action that a rule keyed on block type cannot follow, such as which blocks to remove or a share per network on a continuous scale, measured for room first, as DEPTH was.
+- **For the paper, a rule finding [H].** Removing blocks on residual BasicBlock networks and never on MobileNetV2 is +0.89 above the strongest width rule on these 6 networks (beside, interval [−0.42, +2.60]). It is a rule, read on few networks and carried by one, and it is not an agent result.
+- **Agent program, stated plainly.** Seven agent reads against the strongest rule: six width-only trains (§463, §464, §481 ×2, §483, §485) and this depth agent. None is ahead; the two that tie do so by selecting a rule (the threshold entry in §485, the block-type rule here).
+
+**Scope.** T1's 6 held-out CIFAR-100 networks with removable blocks at FLOPs 0.20 and 0.45; DEPTH's two recovery seeds per evaluation cell; one stage 0 seed (47) per training cell; three policy seeds; G2 recovery.
+
+**Not supported by this section:**
+- "the depth agent beats the rule": call 1 is LEVEL ([−0.420, +2.604]), and without ResNet-56 ×4 the mean is +0.01;
+- "the agent is worse than the family rule": call 2 is RULE-SELECTION ([−0.132, +0.000]), one group of 12;
+- "removing blocks beats the rule": RF-A − R0 is a reported-beside row whose interval includes zero;
+- any claim about the sealed networks, CIFAR-10 held-out networks or networks without identity-shortcut blocks.
+
+**Next, as set before the read.** Neither AHEAD branch: the depth choice over three shares does not carry a gain over the rule that the thresholds can call. The registered follow-ups were for AHEAD: a depth action a rule cannot follow, or the joint width and depth agent. Any such study is registered as its own row, with room above the block-type rule measured first. TWO-B (two budgets) is the open agent read.
+
+Next §487.
