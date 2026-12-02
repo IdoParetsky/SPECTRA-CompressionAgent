@@ -14403,4 +14403,68 @@ The network the cut produced (the cut table A saved), in layer order: features 6
 
 **Next, as set before the read.** PLAN-FRAGILE: the recovery watchdog of the questions page (question 3) is registered as its own row, off by default: a recovery whose loss after one epoch is still at chance restarts once with the next seed (and, as its own reported arm, falls back to the rule's plan). It applies to every arm, so it is a fairness fix to the recovery, not an agent change.
 
-Next §483.
+## 483. (DPK: queue row DPK, registered 1 Dec 19:55 IST before any DPK script was on the cluster, under Ido's standing GO and his 1 Dec GO (training more where there is room; a proof of concept with any catalog); no new code: tree_v43 (§481's); train submit `s1dec_dpk_submit.sh` cc26119b, C2-RT's for its cut arm with T1's 39-network catalog; train gate PASS 1 Dec 20:01 IST; trains 24754413, 24754414, 24754418 (seeds 42-44), 24,000 instances each, done by 03:52 IST 2 Dec; evaluation driver `s1dec_c3eval.sh` 193a38f6, reader `s1dec_c3eval_read.py` 1b31ca62, launcher 65181824, guard be0c6e85, stamped 1 Dec 20:40 IST before any evaluation cell; parity smoke 24757781 EQUAL to FIN-RAR's 24480676; smoke 24885687; evaluation gate PASS 2 Dec 04:25 IST (the guard); cells 24897848-24898459; all 54 jobs COMPLETED; read by the guard 2 Dec 08:16 IST; output `scratch_audit/s1dec_c3eval_read_dpk.txt`; 35 GPU-h) — **Does C2-RT's deep-budget cut-reward recipe, trained on T1's catalog instead of SW's, beat the strongest rule at equal FLOPs? No. On T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45, DPK trails rarF by TEST 5k −0.327 [−0.810, +0.165] (val −0.592, 10k −0.460): BEHIND by the registered thresholds, on the mean alone (the interval reaches above zero). Against m1f, the plain line on the same catalog, it reads −0.344 [−0.953, +0.238] (val −0.348, 10k −0.346): RECIPE-HURTS by the same rule, again on the mean alone. The deficit sits at FLOPs 0.20 (−0.701 against rarF; +0.046 at 0.45), on the four ResNets and DenseNet-40, at 0.0215 less of the params ratio than rarF. Beside the calls, the catalog changes the recipe: DPK is +0.331 [−0.176, +0.885] above C2-CUT (the same recipe on SW's 49 networks), and its menu no longer collapses onto the threshold rule's entry.** PRELIM.
+
+**Question.** m1f, the plain menu line on T1's 39-network catalog, is level with rarF given the same measurement (§463). C2-CUT, the final agent's line retrained with the measurement, the upgraded learner (hec_kp) and half its budgets drawn near FLOPs 0.45 and 0.20, trails rarF by −0.659 on SW's 49 networks (§481). The corner not yet run was C2-CUT's recipe on T1's catalog: does training at deep budgets on the catalog that came level lift the width-only agent above the rule, where the room is (FLOPs 0.20 on CIFAR-100, §471)?
+
+**Method.**
+- **Training.** C2-CUT exactly (§481), with one change: T1's catalog `configs_tp/database_t1_flops.json` (39 networks, m1f's), checked to hold none of T1's 9 call-set networks and no sealed network. tree_v43, SPECTRA_SENS_BN_RECAL=8 in training, hec_kp (split, averaged weights at decay 0.999, cosine lr, menu bound 4, menu entropy 0.05, menu budget bins), KAPPA_POINTS 0.45,0.2:0.5:0.05, the size check in warn mode, the cut reward, 24,000 instances per seed, seeds 42-44. The gate read 39 of 39 networks set up and the size check equal on 117 of 117 plans.
+- **Evaluation.** As UNI's and C2-RT's: m1f's §463 cells exactly (T1's 9 call-set networks × FLOPs 0.20 and 0.45 × seeds 42-44, recalibration on, tree_v43), seed s with DPK's seed-s averaged weights (SPECTRA_PLAN_AGENT_WEIGHTS=ema), changed only in the policy, the weights, the tree and the job name. G2 recovery (100 epochs, keep-last). A parity smoke on tree_v43 reproduced FIN-RAR's final-agent smoke exactly (TEST, val, params, FLOPs, origin).
+- **Calls (registered; §449's thresholds; TEST 5k; per group the mean of the three seeds; 95 % bootstrap over networks, 2,000 draws, seed 0; honest = raw, every arm from the same origin).** (1) DPK − rarF over the 18 groups: AHEAD if at least +0.30 with the lower end above 0; BEHIND if at most −0.30 or the upper end below 0; LEVEL otherwise. (2) DPK − m1f with the measurement: RECIPE-HELPS, RECIPE-HURTS or LEVEL by the same thresholds.
+
+**The calls. BEHIND; RECIPE-HURTS. Both by the mean threshold; neither interval excludes zero.**
+
+| quantity (18 groups; 9 per point) | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|
+| **DPK − rarF (call 1), all** | **−0.327 [−0.810, +0.165]** | −0.592 | −0.460 |
+| DPK − rarF, FLOPs 0.20 | −0.701 [−1.471, +0.068] | −0.805 | −0.753 |
+| DPK − rarF, FLOPs 0.45 | +0.046 [−0.348, +0.456] | −0.379 | −0.166 |
+| **DPK − m1f (call 2), all** | **−0.344 [−0.953, +0.238]** | −0.348 | −0.346 |
+| DPK − m1f, FLOPs 0.20 | −0.547 [−1.351, +0.210] | −0.451 | −0.499 |
+| DPK − m1f, FLOPs 0.45 | −0.141 [−0.607, +0.330] | −0.244 | −0.193 |
+| DPK − C2-CUT (beside), all | +0.331 [−0.176, +0.885] | +0.416 | +0.374 |
+| DPK − C2-CUT, FLOPs 0.20 | +0.452 [−0.377, +1.302] | +0.664 | +0.558 |
+| DPK − C2-CUT, FLOPs 0.45 | +0.211 [−0.053, +0.500] | +0.167 | +0.189 |
+| DPK − the final agent with the measurement (beside), all | +0.190 [−0.638, +0.862] | +0.254 | +0.222 |
+| DPK − the final agent, FLOPs 0.20 | +0.440 [−0.858, +1.416] | +0.426 | +0.433 |
+| DPK − the final agent, FLOPs 0.45 | −0.060 [−0.756, +0.703] | +0.083 | +0.011 |
+
+Per group, DPK minus each comparator, TEST 5k (mean of three seeds):
+
+| network | − rarF, 0.20 | − m1f, 0.20 | − rarF, 0.45 | − m1f, 0.45 |
+|---|---|---|---|---|
+| DenseNet-40 | −1.63 | −2.73 | −0.25 | −1.46 |
+| MobileNetV2 ×0.75 | +0.06 | +0.92 | +1.13 | +0.95 |
+| MobileNetV2 ×1 | +0.09 | +0.84 | +0.07 | +0.15 |
+| ResNet-20 ×12 | −1.09 | −1.15 | −1.05 | −0.85 |
+| ResNet-20 ×8 | −1.77 | −1.54 | −0.39 | −0.03 |
+| ResNet-56 ×4 | −0.37 | −0.62 | +0.03 | −0.73 |
+| ResNet-56 ×8 | −2.91 | −1.63 | +0.04 | +0.03 |
+| VGG-16-BN | +1.47 | +0.85 | +0.09 | −0.15 |
+| VGG-19-BN | −0.15 | +0.15 | +0.74 | +0.82 |
+
+**Reported beside.**
+- **Size.** Every pair is at equal FLOPs (|Δ| at most 0.0026 against rarF). DPK keeps 0.0215 less of the params ratio than rarF on average (−0.0210 at 0.20, −0.0220 at 0.45); rarF keeps over 10 % more parameters in 8 of 18 pairs. Part of the deficit may be rarF's known gain, parameters at equal FLOPs (§448) [H].
+- **No dead recovery [V].** No DPK cell ends near chance (§482's failure). The lowest final reads are ResNet-56 ×4 at FLOPs 0.20, 0.30-0.31 on all three seeds from an origin of 0.53, so the means rest on no single run.
+- **Menu shares.** DPK plays sens 0.453, uniform 0.253, sens_cost 0.008 and sens_thresh 0.286 at FLOPs 0.20, and sens 0.361, uniform 0.033 and sens_thresh 0.607 at 0.45. C2-CUT, the same recipe on SW's catalog, plays sens_thresh 0.992 and 1.000; m1f with the measurement 0.718 and 0.722; the final agent sens_cost about 0.60. Trained at deep budgets on T1's catalog, the agent moves off the threshold rule's entry at FLOPs 0.20, mostly to sens and the even cut, and that is the budget where it loses to rarF (−0.70) and to m1f (−0.55) [H: the departure from the threshold entry costs on these networks; not tested per plan].
+- **Where it stands and where it falls.** DPK is level with or above rarF on both MobileNetV2s and both VGGs (8 of 8 of those groups above −0.16), and behind on the four ResNets and DenseNet-40 at FLOPs 0.20 (−0.37 to −2.91). At 0.45 it trails rarF by more than 0.4 only on ResNet-20 ×12 (−1.05).
+- **UNI not read.** The same reader holds UNI's arm; its trains were still running at this read, so DPK − UNI waits for UNI's read.
+- **Cost.** 35 GPU-h: trains 23.9 (with the gate's two smokes), evaluation 10.9, parity smoke 0.3.
+
+**Reading.**
+- **The deep-budget recipe does not lift the width-only agent above the rule on T1's catalog (registered).** By the thresholds set before the read, DPK is behind rarF and the recipe hurts against m1f. Both calls stand on the mean alone, and both intervals include zero, so the plain statement is: at best level with the rule, and nowhere ahead of it. At FLOPs 0.20, where the room is, it stays 0.70 behind rarF.
+- **The catalog, not the recipe, collapsed C2-CUT onto the rule [H].** The same recipe on SW's catalog played the threshold entry in 99-100 % of plans (§481); on T1's catalog it spreads over three entries and lands +0.33 above C2-CUT (beside; the interval includes zero).
+- **The learned departures still fail to transfer as a gain [H].** Where DPK departs most from the threshold entry (FLOPs 0.20), it loses most; where it plays the entry most (0.45), it is level. This is the fifth train of the width-only menu agent read against the recalibrated rule: m1f level (§463), the final agent behind (§464), C2-CUT and C2-PR behind (§481), DPK behind. None of the five has come out ahead of it.
+- **By the follow-up set before the read.** Neither AHEAD nor RECIPE-HELPS: the deep-budget recipe does not lift the width-only agent above the rule even on T1's catalog, and the new-decision studies (DEPTH, two budgets) carry the agent program. No DPK train follows from this row. [D] Idea 6 (room-weighted sampling)'s train, still to register, takes m1f's plain line, the best of these recipes, rather than DPK's.
+
+**Scope.** T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45; three training seeds and one evaluation per plan setting; T1's 39-network training catalog; averaged weights; G2 recovery.
+
+**Not supported by this section:**
+- "deep-budget training hurts the agent": call 2's interval is [−0.953, +0.238];
+- "the agent is behind the rule at every budget": at FLOPs 0.45, DPK − rarF is +0.046 [−0.348, +0.456];
+- "the catalog beats the recipe": DPK − C2-CUT is a reported-beside row with an interval that includes zero;
+- any claim about the sealed networks (an agent trained on T1's catalog can never be the sealed read's agent).
+
+**Next, as set before the read.** The new-decision studies (DEPTH, two budgets) carry the agent program; UNI's read adds DPK − UNI beside.
+
+Next §484.
