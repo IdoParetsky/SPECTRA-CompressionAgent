@@ -1735,6 +1735,33 @@ def plan_sample() -> Tuple[str, float]:
     return "family", t
 
 
+def plan_room() -> Optional[Tuple[str, float, float]]:
+    """
+    ``SPECTRA_PLAN_ROOM`` (default unset, empty or ``off`` = None: the trainer's instance draw as before):
+    ``<signal>[:<T>[:<mix>]]`` -> ``(signal, T, mix)``. Instances (catalog networks) are then drawn in proportion to the
+    learning signal they offer, as Prioritized Level Replay does (Jiang et al., ICML 2021): every instance once first,
+    then rank-based priorities on a per-instance score mixed with a staleness term. ``signal`` is ``spread`` (the mean
+    positive advantage of the draw's K plans) or ``rule`` (the room of its best plan above the rule the agent starts
+    from, which needs the residual). ``T`` (the rank priorities' temperature, in (0, 10]; default 0.3) and ``mix`` (the
+    staleness term's share, in [0, 1]; default 0.3). Refused (ValueError): an unknown signal, a T or mix out of range or
+    not a number, an empty field, and more than three fields.
+    """
+    raw = os.environ.get("SPECTRA_PLAN_ROOM", "").strip().lower()
+    if not raw or raw == "off":
+        return None
+    parts = raw.split(":")
+    signal = parts[0].strip()
+    try:
+        t = float(parts[1]) if len(parts) > 1 else 0.3
+        mix = float(parts[2]) if len(parts) > 2 else 0.3
+    except ValueError:
+        t, mix = -1.0, -1.0
+    if len(parts) > 3 or signal not in ("spread", "rule") or not 0.0 < t <= 10.0 or not 0.0 <= mix <= 1.0:
+        raise ValueError(f"SPECTRA_PLAN_ROOM={raw!r}: expected spread or rule, then optionally :<T in (0, 10]> and "
+                         ":<mix in [0, 1]> (spread, rule, rule:0.3, rule:0.5:0.2)")
+    return signal, t, mix
+
+
 def plan_family(name: str) -> str:
     """The architecture family of a catalog checkpoint, from its file name ``<arch>_<dataset>_<source>_...``: the
     thin ResNets by depth (``resnet20-width10`` -> ``thin-resnet20``), a width multiplier dropped
