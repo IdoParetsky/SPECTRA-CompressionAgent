@@ -78,6 +78,13 @@ masked cut, one ``[plan] check gate`` verdict line); CONTRACT (the state contrac
 ``plan_agent.plan_for_env`` then refuses on a mismatch). With STATE on, the averaged weights and ADV=global's running
 scale travel in ``trainer_state.pt`` under ``av2``.
 
+ROOM (Ido's GO of 1 Dec 2026, ``SPECTRA_PLAN_ROOM=<signal>[:<T>[:<mix>]]``, ``fortify.plan_room``; default off, and the
+run is then the run without it): instances are drawn in proportion to the learning signal they offer (``RoomSampler``,
+after Prioritized Level Replay, Jiang et al., ICML 2021): each once first, then by rank priorities on a per-instance
+score (``spread``: the mean positive advantage of the draw's plans; ``rule``: the best plan's reward above the prior
+rule's, paired on the same batches, which needs RESIDUAL), mixed with a staleness term. Refused beside SAMPLE=family.
+Each record gains ``room``; with STATE on the sampler travels in ``trainer_state.pt`` under ``av2["room"]``.
+
 EXIT (26 Nov 2026, queue row EXIT; default off, ``SPECTRA_PLAN_EXIT=cem:R:m:shrink:B:n``, ``exit_settings``): expert
 iteration in place of the policy gradient. Each instance spends R rounds of K plans on a cross-entropy search: round 1
 draws around the policy's mean exactly as without the flag, round j draws around the mean of round j - 1's m best
@@ -475,7 +482,7 @@ def summary(policy, instances, cfg, log, floor=1, res=None, zmax=0.0, menu=None,
 # ------------------------------------------------------------------ AGENT-V2 (26 Nov 2026; every piece default off)
 
 AV2_ORDER = ("adv", "mirror", "split", "gnorm", "ema", "lr_schedule", "menu_bound", "menu_entropy", "menu_kappa",
-             "menu_sigma_anneal", "menu_share_floor", "menu_log", "kappa_points", "sample", "fs_guard", "check",
+             "menu_sigma_anneal", "menu_share_floor", "menu_log", "kappa_points", "sample", "room", "fs_guard", "check",
              "contract", "pr_steps", "pr_lr", "pr_graph")  # C2-RT: the last three, on only under a pr<S> proxy
 AV2_MENU_ONLY = ("menu_bound", "menu_entropy", "menu_kappa", "menu_log", "menu_share_floor", "menu_sigma_anneal",
                  "split")
@@ -525,6 +532,11 @@ def av2_settings(cfg, res=None, menu=None):
     kind, t = fortify.plan_sample()
     if kind != "net":
         out["sample"] = float(t)
+    room = fortify.plan_room()
+    if room is not None:
+        if "sample" in out:
+            raise ValueError("SPECTRA_PLAN_ROOM and SPECTRA_PLAN_SAMPLE=family are two instance samplers; set one")
+        out["room"] = {"signal": room[0], "t": room[1], "mix": room[2]}
     if fortify.plan_fs_guard() > 0:
         out["fs_guard"] = fortify.plan_fs_guard()
     if fortify.plan_check() != "off":
@@ -563,6 +575,8 @@ def _av2_show(key, value):
         return ",".join(f"{p:g}" for p in value[0]) + f":{value[1]:g}:{value[2]:g}"
     if key == "sample":
         return f"family:{value:g}"
+    if key == "room":
+        return f"{value['signal']}:{value['t']:g}:{value['mix']:g}"
     if value is True:
         return "1"
     return f"{value:g}" if isinstance(value, float) else str(value)
@@ -587,7 +601,7 @@ def av2_meta(av2):
         value = av2[key]
         if key == "menu_entropy":
             out["menu_entropy"] = float(value)
-        elif key in ("adv", "sample"):
+        elif key in ("adv", "sample", "room"):
             out[key] = _av2_show(key, value)
         elif key == "kappa_points":
             out[key] = [list(value[0]), float(value[1]), float(value[2])]
@@ -672,21 +686,24 @@ class PolicyEma:
             self.shadow[name].copy_(value.to(device=self.shadow[name].device, dtype=self.shadow[name].dtype))
 
 
-def av2_state(ema=None, adv_scale=None, exit=None):
+def av2_state(ema=None, adv_scale=None, exit=None, room=None):
     """What ``trainer_state`` keeps under ``av2``: the averaged weights and the running advantage scale, and under
-    EXIT (``exit`` = its ``ExitBuffer``) the replay buffer and its generator under ``exit``; None when none is on."""
-    if ema is None and adv_scale is None and exit is None:
+    EXIT (``exit`` = its ``ExitBuffer``) the replay buffer and its generator under ``exit``, and under ROOM (``room`` =
+    its ``RoomSampler``) the sampler's scores under ``room``; None when none is on."""
+    if ema is None and adv_scale is None and exit is None and room is None:
         return None
     out = {"ema": None if ema is None else ema.state(), "adv_scale": None if adv_scale is None else adv_scale.state()}
     if exit is not None:
         out["exit"] = exit.state()
+    if room is not None:
+        out["room"] = room.state()
     return out
 
 
-def restore_av2(state, path, ema=None, adv_scale=None, exit=None):
+def restore_av2(state, path, ema=None, adv_scale=None, exit=None, room=None):
     """Put ``av2_state`` back from a resumed ``state``; a state that lacks what a flag needs is refused."""
     saved = state.get("av2") or {}
-    for name, target in (("ema", ema), ("adv_scale", adv_scale), ("exit", exit)):
+    for name, target in (("ema", ema), ("adv_scale", adv_scale), ("exit", exit), ("room", room)):
         if target is None:
             continue
         if not saved.get(name):
@@ -709,6 +726,105 @@ def family_weights(instances, t: float = 1.0):
     raw = [families.count(family) ** (-float(t)) for family in families]
     total = sum(raw)
     return families, [value / total for value in raw]
+
+
+class RoomSampler:
+    """``SPECTRA_PLAN_ROOM`` (``fortify.plan_room``): the draw of each training instance in proportion to the learning
+    signal it offers, after Prioritized Level Replay (Jiang, Grefenstette and Rocktaschel, ICML 2021). Every instance is
+    drawn once first (the warm-up: uniform over those not yet drawn, by the trainer's own ``rng``). After that each
+    carries a ``score``, a moving average over its draws (the first draw sets it; each later one weighs ``ALPHA``); the
+    instances are ranked by score, highest first (a tie goes to the lower index), rank 1..n, and an instance's
+    priority is h = (1 / rank)^(1 / T), normalised. Its staleness is c = it - (the iteration it was last drawn), normalised (uniform
+    when all are 0). The draw's probability is p = (1 - mix) h + mix c. The score of one draw is ``score_of``:
+    ``spread`` is the mean positive advantage of its K plans, (1/K) sum_k max(0, r_k - mean r); ``rule`` is the room of
+    its best plan above the prior rule's, max(0, max_k r_k - r_prior). ``names`` are the run's instances' names in
+    order; ``state`` / ``load`` are what ``trainer_state`` keeps under ``av2["room"]`` (a state of other instances is
+    refused)."""
+
+    ALPHA = 0.3
+
+    def __init__(self, names, signal, t, mix):
+        self.names, self.signal, self.t, self.mix = [str(name) for name in names], str(signal), float(t), float(mix)
+        n = len(self.names)
+        self.score, self.last, self.draws = [None] * n, [-1] * n, [0] * n
+
+    def unvisited(self):
+        """The indices not yet drawn, in increasing order."""
+        return [i for i, count in enumerate(self.draws) if count == 0]
+
+    def probs(self, it):
+        """The draw probabilities at iteration ``it`` (one per instance); None while any instance is unvisited."""
+        if self.unvisited():
+            return None
+        n = len(self.names)
+        order = sorted(range(n), key=lambda i: (-self.score[i], i))
+        h = [0.0] * n
+        for rank, i in enumerate(order, 1):
+            h[i] = (1.0 / rank) ** (1.0 / self.t)
+        total = sum(h)
+        h = [value / total for value in h]
+        c = [float(it - last) for last in self.last]
+        total = sum(c)
+        c = [value / total for value in c] if total > 0 else [1.0 / n] * n
+        return [(1.0 - self.mix) * a + self.mix * b for a, b in zip(h, c)]
+
+    def draw(self, rng, it):
+        """The index of the next instance: uniform over the unvisited ones during the warm-up, else by ``probs(it)``."""
+        left = self.unvisited()
+        if left:
+            return left[rng.randrange(len(left))]
+        return rng.choices(list(range(len(self.names))), weights=self.probs(it))[0]
+
+    def update(self, i, it, s):
+        """Instance ``i`` was drawn at iteration ``it`` with score ``s``: the moving average, ``last`` and ``draws``."""
+        s = float(s)
+        self.score[i] = s if self.score[i] is None else (1.0 - self.ALPHA) * self.score[i] + self.ALPHA * s
+        self.last[i] = int(it)
+        self.draws[i] += 1
+
+    @staticmethod
+    def score_of(signal, rewards, r_prior=None):
+        """The score of one draw from its plans' ``rewards`` (as the update uses them): ``spread`` or, with the prior
+        plan's reward ``r_prior``, ``rule``; a non-finite score reads as 0."""
+        values = [float(value) for value in rewards]
+        if signal == "spread":
+            mean = sum(values) / len(values)
+            s = sum(max(0.0, value - mean) for value in values) / len(values)
+        elif signal == "rule":
+            if r_prior is None:
+                raise ValueError("SPECTRA_PLAN_ROOM=rule needs the prior plan's reward (r_prior is None)")
+            s = max(0.0, max(values) - float(r_prior))
+        else:
+            raise ValueError(f"SPECTRA_PLAN_ROOM: unknown signal {signal!r} (expected spread or rule)")
+        return s if math.isfinite(s) else 0.0
+
+    def state(self):
+        return {"names": list(self.names), "score": list(self.score), "last": list(self.last),
+                "draws": list(self.draws)}
+
+    def load(self, state):
+        if list(state["names"]) != self.names:
+            raise ValueError(f"SPECTRA_PLAN_ROOM: the state's instances {list(state['names'])} are not this run's "
+                             f"{self.names} (the same list in the same order is needed)")
+        self.score, self.last, self.draws = list(state["score"]), [int(v) for v in state["last"]], \
+            [int(v) for v in state["draws"]]
+
+    def line(self, it):
+        """One log line at iteration ``it``: the draw's entropy over log n and the three highest- and lowest-scored
+        instances (name, score, probability; the lowest first); during the warm-up, the count of unvisited ones."""
+        n, left = len(self.names), len(self.unvisited())
+        if left:
+            return f"[plan] room {self.signal} at {it}: warm-up, {left} of {n} instances unvisited"
+        p = self.probs(it)
+        entropy = -sum(value * math.log(value) for value in p if value > 0)
+        order = sorted(range(n), key=lambda i: (-self.score[i], i))
+
+        def show(indices):
+            return ", ".join(f"{self.names[i]} {self.score[i]:.3f} {p[i]:.3f}" for i in indices)
+
+        ratio = entropy / math.log(n) if n > 1 else 1.0
+        return (f"[plan] room {self.signal} at {it}: entropy {ratio:.3f} of the draw; "
+                f"top 3 {show(order[:3])}; bottom 3 {show(order[::-1][:3])}")
 
 
 def draw_kappa(rng, cfg, points):
@@ -767,7 +883,8 @@ def check_gate(inst, index, cfg, res, budgets, floor=1, zmax=0.0, sigma=0.25):
 # ------------------------------------------------------------------ EXIT (26 Nov 2026; default off)
 
 EXIT_BLOCKED = (("mirror", "MIRROR"), ("split", "SPLIT"), ("adv", "ADV"), ("gnorm", "GNORM"),
-                ("menu_sigma_anneal", "MENU_SIGMA_ANNEAL"), ("fs_guard", "FS_GUARD"))
+                ("menu_sigma_anneal", "MENU_SIGMA_ANNEAL"), ("fs_guard", "FS_GUARD"),
+                ("room", "ROOM"))  # ROOM (review, 2 Dec): EXIT's search rounds are not one draw's K plans
 
 
 def exit_settings(cfg, menu=None, av2=None):
@@ -776,7 +893,7 @@ def exit_settings(cfg, menu=None, av2=None):
     an integer of at least 1; m (the elite) an integer with 1 <= m <= K; shrink (the sigmas' factor per round) a float in
     (0, 1]; B (the buffer's size) an integer of at least 1; n (replay minibatches per optimizer step) an integer of
     at least 0. ``spec`` is the canonical string (the checkpoint meta's ``exit``). Refused (ValueError): a malformed
-    spec, and EXIT together with SPLIT, MIRROR, ADV, GNORM, MENU_SIGMA_ANNEAL or FS_GUARD (``av2``'s keys); the
+    spec, and EXIT together with SPLIT, MIRROR, ADV, GNORM, MENU_SIGMA_ANNEAL, FS_GUARD or ROOM (``av2``'s keys); the
     caller reads this beside ``av2_settings``, before any origin is read. ``menu`` is accepted for the caller's
     symmetry: the menu line searches the shares too, under the same fields."""
     raw = _env("EXIT", "")
@@ -1066,7 +1183,7 @@ def run(env, shard):
 
     def save_state(count):
         write_state(state_path, trainer_state(policy, optimizer, rng, count, meta, chain,
-                                                         av2_state(ema, adv_scale, exitbuf)))
+                                                         av2_state(ema, adv_scale, exitbuf, room)))
         last_state[0] = count
         into = count % cfg.batch
         utils.print_flush(f"[plan] state {state_path} at {count} instances"
@@ -1080,8 +1197,9 @@ def run(env, shard):
     adv_scale = RunningScale(adv_mode[1]) if adv_mode and adv_mode[0] == "global" else None
     ema = PolicyEma(policy, av2["ema"]) if "ema" in av2 else None
     exitbuf = ExitBuffer(ex["buffer"], cfg.seed) if ex else None  # EXIT: the replay buffer and its own generator
-    if state is not None and (ema is not None or adv_scale is not None or exitbuf is not None):
-        restore_av2(state, resume, ema, adv_scale, exitbuf)
+    room = RoomSampler([inst.name for inst in instances], **av2["room"]) if "room" in av2 else None  # ROOM: the draw
+    if state is not None and (ema is not None or adv_scale is not None or exitbuf is not None or room is not None):
+        restore_av2(state, resume, ema, adv_scale, exitbuf, room)
     mirror, split, gnorm = bool(av2.get("mirror")), bool(av2.get("split")), av2.get("gnorm")
     beta, anneal, menu_log = av2.get("menu_entropy", 0.0), bool(av2.get("menu_sigma_anneal")), bool(av2.get("menu_log"))
     guard, cosine, points = "fs_guard" in av2, av2.get("lr_schedule") == "cosine", av2.get("kappa_points")
@@ -1095,7 +1213,11 @@ def run(env, shard):
             for family, n in sizes.items()))
     for it in range(start, cfg.instances):
         t0 = time.perf_counter()
-        inst = rng.choice(instances) if pick is None else rng.choices(instances, weights=pick)[0]
+        if room is not None:  # ROOM: the instance by its learning signal (every one once first)
+            idx = room.draw(rng, it)
+            inst = instances[idx]
+        else:
+            inst = rng.choice(instances) if pick is None else rng.choices(instances, weights=pick)[0]
         kappa = rng.uniform(cfg.kappa_lo, cfg.kappa_hi) if points is None else draw_kappa(rng, cfg, points)
         budget = cfg.budget if cfg.budget != "mixed" else rng.choice(plan_agent.BUDGETS)
         sigma = sigma_at(cfg, it, scale)
@@ -1153,6 +1275,21 @@ def run(env, shard):
             sound = sorted(rewards[k] for k in range(cfg.k) if k not in flagged)  # weight under a mean baseline)
             fill = statistics.median(sound) if sound else 0.0
             rewards = [fill if k in flagged else value for k, value in enumerate(rewards)]
+        if room is not None:  # ROOM: this draw's score from the final rewards, then the sampler's update
+            p_all, r_prior = room.probs(it), None
+            if room.signal == "rule":  # the prior plan as references() decodes it, on this draw's batches
+                if prior is None:
+                    raise ValueError(f"SPECTRA_PLAN_ROOM=rule needs the prior rule (prior_of returned None for "
+                                     f"{inst.name})")
+                from src import alloc_walk
+                snapshot = alloc_walk.rng_snapshot()
+                try:
+                    prior_widths, _info = plan_agent.scale_decode(prior, cm, kappa, cfg.k_min, min_width=floor)
+                    r_prior = inst.reward(prior_widths, cfg.proxy, batches)
+                finally:
+                    alloc_walk.rng_restore(snapshot)
+            room_s = room.score_of(room.signal, rewards, r_prior)
+            room.update(idx, it, room_s)
         r = torch.tensor(rewards, device=mu.device, dtype=mu.dtype)
         if ex is not None:  # EXIT: no advantages; the search's target below replaces the estimator
             adv = None
@@ -1230,6 +1367,10 @@ def run(env, shard):
             if guard:
                 record["diverged"] = len(flagged)
                 line += f" | diverged {len(flagged)}" if flagged else ""
+            if room is not None:  # ROOM: the draw, its score (and the running one), its probability, the prior's reward
+                record["room"] = {"i": idx, "s": room_s, "score": room.score[idx],
+                                  "p": None if p_all is None else p_all[idx],
+                                  **({"r_prior": r_prior} if room.signal == "rule" else {})}
             if adv_scale is not None:
                 record["adv_scale"] = adv_scale.read()
             if cosine and grad is not None:
@@ -1257,6 +1398,8 @@ def run(env, shard):
                 f" {name} {ref['r']:+.2f}" for name, ref in record["refs"].items())
         record["seconds"] = time.perf_counter() - t0
         utils.print_flush(line + f" | {record['seconds']:.1f}s")
+        if room is not None and ((it + 1) % cfg.ref_every == 0 or it == 0):  # ROOM: beside the references line
+            utils.print_flush(room.line(it + 1))
         log(record)
         done = it + 1
         if done % cfg.save_every == 0:
