@@ -14529,4 +14529,68 @@ Per group: the rule's TEST 5k (two-seed mean, points) and each share minus it; b
 
 **Next, as set before the read.** The depth-aware agent, registered as its own row before any code, against the best fixed-share depth rule (share 0.50) and, beside it, the family-keyed depth rule.
 
-Next §485.
+## 485. (UNI: queue row UNI, registered 1 Dec 19:20 IST before any UNI script was on the cluster, under Ido's standing GO and his 1 Dec GO (a proof of concept with any catalog); no new code: the train on tree_v37 (m1f's line), the evaluation on tree_v43; train submit `s1dec_uni_submit.sh` ae4b4184, FINAL-SW's with one change, the catalog `configs_uni/database_uni.json` (T1's 39 networks united with SW's 49, 88 networks); train gate PASS 1 Dec 21:03 IST (smokes 24741370, 24741371); trains 24766353, 24766354, 24766355 (seeds 42-44), 24,000 instances each, done by 12:54 IST 2 Dec; evaluation as §483's (driver `s1dec_c3eval.sh` 193a38f6, reader `s1dec_c3eval_read.py` 1b31ca62, launcher 65181824, guard be0c6e85, stamped 1 Dec 20:40 IST before any evaluation cell); parity smoke 24757781 EQUAL to FIN-RAR's 24480676; evaluation gate PASS 2 Dec 14:05 IST (the guard); smoke and 53 cells 25040112-25041952, four node failures and one preemption at 15:17 IST resubmitted by the guard (last 25044940); all 54 cells COMPLETED; read by the guard 2 Dec 16:56 IST; output `scratch_audit/s1dec_c3eval_read_uni.txt`; a diagnostic beside the read, `s2dec_uni_diag.py` 240a98d4 (lowest final reads, GPU hours); 40 GPU-h) — **Does the menu agent trained on both catalogs, 88 networks, beat the strongest rule at equal FLOPs? No. On T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45, UNI minus rarF is TEST 5k −0.117 [−0.333, +0.101] (val −0.384, 10k −0.251): LEVEL by the registered thresholds. Against m1f, the same line on T1's 39 networks, it reads −0.133 [−0.606, +0.187] (val −0.140, 10k −0.137): LEVEL, so the larger catalog does not help. UNI plays the threshold rule's entry (rarF's own rule under the measurement) in 99.8 % of its plans at both budgets. At FLOPs 0.20 it still trails rarF by −0.445 [−0.795, −0.038] (beside, no call), and at 0.45 it is +0.211 [−0.087, +0.598]. By the follow-up set before the read, the width-only agent is at its ceiling with any catalog: six trains of it have been read against the recalibrated rule, and none is ahead.** PRELIM.
+
+**Question.** m1f (the menu agent on T1's 39 networks) is level with the recalibrated threshold rule rarF given the same measurement (§463); the final agent (the same recipe on SW's 49 networks) is 0.53 below m1f (§464). Ido's 1 Dec word was a proof of concept that the agent beats the rule, whatever the catalog. UNI asks whether one agent trained on both catalogs together goes above the rule, and whether the larger catalog moves it above m1f.
+
+**Method.**
+- **Training.** m1f's line exactly on tree_v37 (FLOPs budget, the residual on sens with zmax 0.3, kappa 0.35-0.85, the proxy cut, the menu of four rules with sigma 2 and init 6, the fixed standardizer of v10's ep0127, 24,000 instances, seeds 42-44), with one change: the catalog, T1's 39 networks united with SW's 49 (88 networks; no file in both, none of T1's 9 call-set networks, none sealed, every file present, checked by the submit script). The gate read 88 of 88 networks set up and loaded, none off-catalog.
+- **Evaluation.** m1f's §463 cells exactly (T1's 9 call-set networks × FLOPs 0.20 and 0.45 × seeds 42-44, recalibration on, tree_v43), seed s with UNI's seed-s latest weights as m1f used its own, changed only in the policy, the tree and the job name. G2 recovery (100 epochs, keep-last). The parity smoke on tree_v43 reproduced FIN-RAR's final-agent smoke exactly (TEST, val, params, FLOPs, origin).
+- **Calls (registered; §449's thresholds; TEST 5k; per group the mean of the three seeds; 95 % bootstrap over networks, 2,000 draws, seed 0; honest = raw, every arm from the same origin).** (1) UNI − rarF over the 18 groups: AHEAD if at least +0.30 with the lower end above 0; BEHIND if at most −0.30 or the upper end below 0; LEVEL otherwise. (2) UNI − m1f with the measurement: CATALOG-HELPS, CATALOG-HURTS or LEVEL by the same thresholds.
+
+**The calls. LEVEL; LEVEL. Neither the mean nor the interval reaches a threshold.**
+
+| quantity (18 groups; 9 per point) | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|
+| **UNI − rarF (call 1), all** | **−0.117 [−0.333, +0.101]** | −0.384 | −0.251 |
+| UNI − rarF, FLOPs 0.20 | −0.445 [−0.795, −0.038] | −0.619 | −0.532 |
+| UNI − rarF, FLOPs 0.45 | +0.211 [−0.087, +0.598] | −0.150 | +0.031 |
+| **UNI − m1f (call 2), all** | **−0.133 [−0.606, +0.187]** | −0.140 | −0.137 |
+| UNI − m1f, FLOPs 0.20 | −0.291 [−0.908, +0.181] | −0.264 | −0.278 |
+| UNI − m1f, FLOPs 0.45 | +0.024 [−0.360, +0.336] | −0.016 | +0.004 |
+| UNI − DPK (beside), all | +0.210 [−0.326, +0.748] | +0.208 | +0.209 |
+| UNI − DPK, FLOPs 0.20 | +0.256 [−0.481, +1.022] | +0.187 | +0.221 |
+| UNI − DPK, FLOPs 0.45 | +0.165 [−0.307, +0.649] | +0.229 | +0.197 |
+| UNI − the final agent with the measurement (beside), all | +0.400 [−0.417, +1.066] | +0.462 | +0.431 |
+| UNI − the final agent, FLOPs 0.20 | +0.696 [−0.581, +1.752] | +0.613 | +0.654 |
+| UNI − the final agent, FLOPs 0.45 | +0.105 [−0.382, +0.604] | +0.312 | +0.209 |
+
+Per group, UNI minus each comparator, TEST 5k (mean of three seeds):
+
+| network | − rarF, 0.20 | − m1f, 0.20 | − rarF, 0.45 | − m1f, 0.45 |
+|---|---|---|---|---|
+| DenseNet-40 | −1.31 | −2.41 | +0.14 | −1.07 |
+| MobileNetV2 ×0.75 | −0.96 | −0.10 | +0.45 | +0.27 |
+| MobileNetV2 ×1 | −0.45 | +0.31 | −0.52 | −0.44 |
+| ResNet-20 ×12 | +0.81 | +0.75 | −0.02 | +0.18 |
+| ResNet-20 ×8 | −0.35 | −0.12 | +0.00 | +0.37 |
+| ResNet-56 ×4 | −0.56 | −0.81 | +1.43 | +0.68 |
+| ResNet-56 ×8 | −1.03 | +0.25 | +0.57 | +0.55 |
+| VGG-16-BN | +0.09 | −0.53 | −0.08 | −0.32 |
+| VGG-19-BN | −0.25 | +0.05 | −0.07 | +0.01 |
+
+**Reported beside.**
+- **Size.** Every pair is at equal FLOPs (|Δ| at most 0.0018 against rarF). UNI keeps 0.0180 more of the params ratio than rarF on average (+0.0113 at 0.20, +0.0247 at 0.45); rarF keeps over 10 % more parameters in 0 of 18 pairs.
+- **No dead recovery [V].** No UNI cell ends near chance (0 final reads below 0.05). The lowest are ResNet-56 ×4 at FLOPs 0.20, 0.29-0.31 on all three seeds from an origin of 0.53, as in DPK's cells (§483).
+- **Menu shares.** UNI plays sens_thresh in 0.998 of its plans and sens_cost in 0.002, at both budgets. m1f with the measurement plays it in 0.718 and 0.722, DPK in 0.286 and 0.607, C2-CUT in 0.992 and 1.000, the final agent in 0.073 and 0.080. So UNI's plans are the threshold rule's entry plus what the agent still sets itself: its per-group residual on the sensitivity scores and its cut schedule (kappa).
+- **Where it stands.** Within 0.6 of rarF on 13 of 18 groups. It trails by more than 0.6 on three, all at FLOPs 0.20 (DenseNet-40 −1.31, ResNet-56 ×8 −1.03, MobileNetV2 ×0.75 −0.96), and leads by more than 0.6 on two (ResNet-56 ×4 at 0.45, +1.43; ResNet-20 ×12 at 0.20, +0.81).
+- **Preemptions.** Four node failures and one preemption at 15:17 IST; the guard resubmitted each key and the reader follows the newest job per key (54 of 54 read, none missing).
+- **Cost.** 40 GPU-h: trains with the gate's two smokes 29.2, evaluation (the smoke, 53 cells and 5 resubmits) 11.1.
+
+**Reading.**
+- **The larger catalog does not lift the width-only agent above the rule (registered).** By the thresholds set before the read, UNI is level with rarF and level with m1f. The interval of call 1 is narrow ([−0.33, +0.10]), so this is a close tie with the rule, not a hidden gain.
+- **The tie is the rule's own entry [H].** UNI plays the threshold entry in 99.8 % of its plans, so the agent has learned to pick the rule. What it adds to the rule's plan costs accuracy at FLOPs 0.20 (−0.445, the interval below zero, reported beside), and at 0.45 it is level. Neither part is a learned gain over the rule. Trained on SW's catalog alone, the same collapse onto the threshold entry happened under C2-CUT's recipe (§481). In plain words, the tie is rule selection.
+- **The width-only line, all six trains [R].** m1f level (§463), the final agent behind (§464), C2-CUT and C2-PR behind (§481), DPK behind (§483), UNI level. Across two catalogs, their union, two recipes and two rewards, none of the six has come out ahead of the recalibrated rule.
+- **By the follow-up set before the read.** LEVEL without CATALOG-HELPS: "the width-only agent is at its ceiling with any catalog, said plainly." It is said here. The agent program now rests on the new-decision studies, DEPTH-AG (a frozen agent that chooses how much of the cut to take as whole blocks, §484's room) and TWO-B (two budgets against a two-knob rule), both running. No further width-only train follows from this row.
+
+**Scope.** T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45; three training seeds and one evaluation per plan setting; the 88-network union catalog; latest weights; G2 recovery.
+
+**Not supported by this section:**
+- "the agent equals the rule": the call is a tie by thresholds, and at FLOPs 0.20 UNI is below rarF with an interval that excludes zero (beside, no call);
+- "a larger catalog hurts": call 2 is LEVEL ([−0.606, +0.187]);
+- "UNI beats DPK or the final agent": both are reported-beside rows whose intervals include zero;
+- any claim about the sealed networks (an agent trained on the mainstream families can never be the sealed read's agent).
+
+**Next, as set before the read.** The new-decision studies carry the agent program: DEPTH-AG's 142 training cells are queued behind UNI's (its read runs when every cell has ended), and TWO-B's cells follow.
+
+Next §486.
