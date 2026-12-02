@@ -14467,4 +14467,66 @@ Per group, DPK minus each comparator, TEST 5k (mean of three seeds):
 
 **Next, as set before the read.** The new-decision studies (DEPTH, two budgets) carry the agent program; UNI's read adds DPK − UNI beside.
 
-Next §484.
+## 484. (DEPTH: queue row DEPTH, registered 1 Dec 22:05 IST before any DEPTH cell, idea 1 of Ido's 1 Dec slate (GO in chat); code commit 0c4ccbf, tree_v44 = tree_v43 + `src/depth_prune.py` 73a6574f, `src/alloc_walk.py` d69ca394, `tests/test_depth.py` 47578f53, flags SPECTRA_DEPTH_SHARE / SPECTRA_DEPTH_BLOCKS / SPECTRA_DEPTH_SCORE=lesion, default off and byte-identical off; submit `_up_depth_submit.py` b8e590b8; reader `s1dec_depth_read.py` a78b3be1, stamped 1 Dec 22:55 IST before any cell finished; gate PASS 2 Dec 04:03 IST (smokes 24788383, 24788384); cells 24888889-24890518; all 114 jobs COMPLETED by 13:53 IST; read by science 13:58 IST; output `scratch_audit/s1dec_depth_read_out.txt`; a diagnostic after the read, `s2dec_depth_diag2.py` e6e62131, which runs the reader unchanged and reads its own per-group values; 19.5 GPU-h; a screen, no agent) — **Does removing whole residual blocks, then narrowing the rest with the strongest rule, beat that rule alone at equal FLOPs? Not as one fixed share: DEPTH-LEVEL. At FLOPs 0.20 on 9 CIFAR-100 networks, the share chosen on val (0.50 of the FLOPs to remove) minus the recalibrated threshold rule alone is TEST 5k −0.017 [−1.608, +2.018] (val +0.272, 10k +0.128). The mean hides a split by family. At share 0.50, removing blocks helps every ResNet of width 4 or 8 (7 of 7 groups, +0.43 to +7.64; ResNet-56 ×4 +7.64 at 0.20) and hurts ResNet-20 ×12 and every MobileNetV2 (−0.47 to −2.11). A per-network choice therefore has room: by the registered measure, the val-best of {rule alone, 0.25, 0.50} per network is +1.083 [+0.451, +1.725] above the single best share at 0.20, over the +0.30 bar, so the depth-aware agent follows as the agent's case. Against the rule alone (a diagnostic after the read, not a call) the per-network choice is +1.067 [+0.000, +2.764] at 0.20, +0.245 without ResNet-56 ×4, and +0.602 [−0.014, +1.347] at 0.45; val chooses depth on the thin ResNets and never on a MobileNetV2.** PRELIM.
+
+**Question.** Every plan so far, the agent's and the rules', only narrows channel groups, and the width floor forbids removing a block. The literature finds small same-recipe gains for removing blocks plus narrowing over narrowing alone (+0.1 to +0.8) and a best mix that differs per network (`docs/paper/lit/LIT_DEPTH_VS_WIDTH_1DEC.md`). DEPTH screens the decision without an agent: does a fixed share of the FLOPs cut, taken as whole blocks, beat the strongest rule; and if not, is there room for a per-network choice, the case a depth-aware agent would make?
+
+**Method.**
+- **Removal.** A block is removable when, with every parameter at zero, it returns its input (identity-shortcut blocks; never a projection or zero-pad shortcut). It is replaced by the identity. Blocks go in increasing lesion score (the calibration-loss rise when that block alone is removed, batch norm re-estimated over 8 batches as the rule's measurement does) while their FLOPs stay within the share s of the FLOPs to remove. The recalibrated threshold rule (rarF, §448) then plans the rest to the same total FLOPs.
+- **Cells.** Each cell is one of rarF's recorded cells re-run in tree_v44 from its own logged env, changed only in the tree, the job name, the seed, SPECTRA_EVAL_SAVE_WIDTHS=1 and, for a depth arm, SPECTRA_DEPTH_SHARE. Groups: the 10 CIFAR-100 networks of rarF's cells with identity-shortcut blocks (MobileNetV2 ×0.5, ×0.75, ×1, ×1.4; PreAct-ResNet-20; ResNet-20 width 4, 8, 12; ResNet-56 width 4, 8): FLOPs 0.20 on 9 networks, 0.45 on 10. Arms: the rule alone at seeds 47 and 48, and shares 0.25 and 0.50 at seeds 47 and 48. G2 recovery (100 epochs, keep-last).
+- **Call (registered; FLOPs 0.20, 9 groups).** s* in {0.25, 0.50} with the larger pooled val difference at 0.20; D = depth at s* minus the rule (both two-seed means), TEST 5k mean over the 9 groups, 95 % bootstrap over networks (2,000 draws, seed 0): DEPTH-GO if at least +0.30 with the lower end above 0; DEPTH-LOSS if at most −0.30 or the upper end below 0; DEPTH-LEVEL otherwise.
+
+**Checks (registered).** All 114 cells COMPLETED and read by their size label (none by the val_best fallback); no dead recovery (TEST below 0.05); every depth cell lands within 0.0029 of its rule cell's FLOPs. The rule arm on tree_v44 equals rarF's recorded cell (tree_v39) on 19 of 19 groups in TEST, val, params and FLOPs to 4 decimals. PreAct-ResNet-20 has no block the code can replace by the identity: its 8 depth cells are flagged NO-OP, equal the rule by construction and stay in the means, as registered.
+
+**The call. DEPTH-LEVEL (s* = 0.50, chosen on val: share 0.25 −0.329, share 0.50 +0.272).**
+
+| quantity | groups | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|---|
+| **share 0.50 − rule, FLOPs 0.20 (the call)** | 9 | **−0.017 [−1.608, +2.018]** | +0.272 | +0.128 |
+| share 0.25 − rule, FLOPs 0.20 | 9 | −0.211 [−0.943, +0.562] | −0.329 | −0.270 |
+| share 0.50 − rule, FLOPs 0.45 (beside; s* chosen on val there too) | 10 | +0.314 [−0.448, +1.194] | +0.368 | +0.341 |
+| share 0.25 − rule, FLOPs 0.45 | 10 | +0.187 [−0.170, +0.576] | −0.010 | +0.088 |
+| per-network val-best of {rule, 0.25, 0.50} − share 0.50, FLOPs 0.20 (registered room) | 9 | +1.083 [+0.451, +1.725] | | |
+| the same, FLOPs 0.45 | 10 | +0.288 [+0.082, +0.531] | | |
+| per-network val-best − the rule alone, FLOPs 0.20 (diagnostic after the read) | 9 | +1.067 [+0.000, +2.764] | +1.197 | +1.132 |
+| the same, FLOPs 0.45 (diagnostic) | 10 | +0.602 [−0.014, +1.347] | +0.736 | +0.669 |
+
+Per group: the rule's TEST 5k (two-seed mean, points) and each share minus it; blocks removed (both seeds removed the same blocks in every group).
+
+| network | rule, 0.20 | 0.25 | 0.50 | removed at 0.25 / 0.50 | rule, 0.45 | 0.25 | 0.50 | removed at 0.25 / 0.50 |
+|---|---|---|---|---|---|---|---|---|
+| MobileNetV2 ×0.5 | 67.40 | −0.46 | −2.03 | 5 / 9 of 10 | 70.71 | −0.14 | −0.47 | 4 / 6 of 10 |
+| MobileNetV2 ×0.75 | 71.99 | −1.97 | −2.11 | 5 / 8 of 10 | 73.58 | +0.01 | −1.04 | 4 / 6 of 10 |
+| MobileNetV2 ×1 | 72.22 | −1.07 | −1.69 | 5 / 7 of 10 | 74.47 | −0.10 | −0.55 | 3 / 6 of 10 |
+| MobileNetV2 ×1.4 | 74.49 | −0.85 | −2.07 | 4 / 7 of 10 | 76.07 | −0.45 | −0.82 | 3 / 5 of 10 |
+| PreAct-ResNet-20 | 60.41 | 0.00 | 0.00 | none removable | 65.91 | 0.00 | 0.00 | none removable |
+| ResNet-20 ×12 | 52.35 | −1.20 | −1.85 | 1 / 3 of 7 | 61.57 | −0.68 | −0.67 | 1 / 2 of 7 |
+| ResNet-20 ×8 | 43.85 | +0.27 | +0.43 | 1 / 3 of 7 | 53.69 | +0.92 | +0.64 | 1 / 2 of 7 |
+| ResNet-20 ×4 | — | | | | 35.44 | +0.73 | +3.10 | 1 / 2 of 7 |
+| ResNet-56 ×4 | 30.03 | +1.98 | +7.64 | 5 / 10 of 25 | 45.37 | +1.49 | +2.42 | 3 / 7 of 25 |
+| ResNet-56 ×8 | 55.30 | +1.40 | +1.53 | 5 / 10 of 25 | 64.38 | +0.09 | +0.53 | 3 / 7 of 25 |
+
+**Reported beside.**
+- **What val chooses per network.** At FLOPs 0.20 the val-best is share 0.50 on ResNet-20 ×8, ResNet-56 ×4 and ResNet-56 ×8 and the rule alone on the other six; at 0.45 share 0.50 on all five ResNets (ResNet-20 ×12 included, where TEST reads −0.67) and the rule on the four MobileNetV2s and PreAct-ResNet-20. Share 0.25 is never the val-best.
+- **Diagnostic after the read (not a call) [V, from the reader's own per-group values].** The per-network val-best minus the rule alone, the agent's real bar, is +1.067 [+0.000, +2.764] at 0.20; ResNet-56 ×4 carries most of it, and without that group it is +0.245 [+0.000, +0.628]. At 0.45 it is +0.602 [−0.014, +1.347], +0.324 [−0.106, +0.878] without ResNet-20 ×4. This is a val-oracle over three full recoveries per network, a ceiling for a per-network chooser, not an agent.
+- **Size.** Every pair is at equal FLOPs (|Δ| at most 0.0029). At 0.20 depth keeps the rule's parameters (−0.0006 and −0.0026 of the params ratio at shares 0.25 and 0.50); at 0.45 slightly more (+0.0088 and +0.0161).
+- **Where the gain sits [H].** The networks that gain are the narrowest: at FLOPs 0.20 the rule alone keeps ResNet-56 ×4 at TEST 30.03 and ResNet-20 ×8 at 43.85. Removing blocks lets the remaining layers stay wider at the same FLOPs. MobileNetV2, whose removable blocks are inverted residuals, loses at every share-0.50 point; at 0.20 share 0.50 removes 7-9 of its 10 removable blocks. Neither mechanism was measured.
+- **Cost.** 19.5 GPU-h for 114 cells (registered about 12).
+
+**Reading.**
+- **One fixed share does not beat the strongest rule (registered).** DEPTH-LEVEL at 0.20, and level at 0.45 beside the call. Removing blocks is not a better rule on its own.
+- **The decision has room per network, and the room follows the family [H].** Thin ResNets gain, MobileNetV2s and the wider ResNet-20 ×12 lose. A per-network choice on val is +1.07 above the rule alone at 0.20 and +0.60 at 0.45; one network carries most of it at 0.20. Unlike the width-only menu (§463, §464, §481, §483), this decision shows room above the strongest rule at the level of a network.
+- **A family-keyed rule may capture most of it.** Val's choice maps onto families almost exactly (depth on ResNets, never on MobileNetV2), so a fixed rule keyed on the family would take most of this room without an agent. A depth-aware agent ahead of the rule alone but level with such a rule would be rule selection, said plainly.
+- **By the follow-up set before the read.** DEPTH-LEVEL with per-network room of +1.083 ≥ +0.30: the depth-aware agent is registered (the menu agent with depth-share variants of the rules' plans, on T1's catalog), read as the agent's case, against the best fixed-share depth rule from this screen (share 0.50). [D] Its registration also carries the family-keyed depth rule as a comparator, fixed from this screen's val before any agent cell.
+
+**Scope.** 10 CIFAR-100 networks with identity-shortcut blocks (no VGG, DenseNet or projection-shortcut network); FLOPs 0.20 (9 networks) and 0.45 (10); two recovery seeds; one-shot removal in lesion order with shares 0.25 and 0.50; the recalibrated threshold rule for the rest; G2 recovery.
+
+**Not supported by this section:**
+- "removing blocks beats narrowing alone": DEPTH-LEVEL, −0.017 [−1.608, +2.018];
+- "depth helps ResNets": four thin ResNets, two seeds, one removal order; ResNet-20 ×12 loses;
+- any gain for a depth-aware agent: the per-network room is a val-oracle ceiling over three full recoveries per network;
+- any claim on networks without identity-shortcut blocks, on CIFAR-10 or on the sealed networks.
+
+**Next, as set before the read.** The depth-aware agent, registered as its own row before any code, against the best fixed-share depth rule (share 0.50) and, beside it, the family-keyed depth rule.
+
+Next §485.
