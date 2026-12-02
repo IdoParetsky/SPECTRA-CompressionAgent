@@ -14665,4 +14665,62 @@ Per group: the rule alone's TEST 5k, then each arm's choice and its TEST 5k minu
 
 **Next, as set before the read.** Neither AHEAD branch: the depth choice over three shares does not carry a gain over the rule that the thresholds can call. The registered follow-ups were for AHEAD: a depth action a rule cannot follow, or the joint width and depth agent. Any such study is registered as its own row, with room above the block-type rule measured first. TWO-B (two budgets) is the open agent read.
 
-Next §487.
+## 487. (TWO-B: queue row TWO-B, registered 2 Dec 04:22 IST before any TWO-B job, idea 2 of Ido's 1 Dec slate (GO in chat: a two-knob rule for FLOPs and params, and the agent benchmarked against it); phase A, no training; code commit 09742fc, merged in cf8771e, tree_v45 = tree_v44 + `src/two_budget.py` 4c590a4a, `src/fortify.py` 9fcc68d9, `src/NetworkEnv.py` 6a527283, `src/alloc_walk.py` 8763afbf, `a2c_agent_reinforce_runner.py` 1d652a84, `tests/test_two_budget.py` 2066c778 (written by the hard-development agent, reviewed by science); flags SPECTRA_ALLOC_BUDGET=both, SPECTRA_ALLOC_PARAMS_TARGET, size point both:F,P, default off; the 18 params targets written at 04:16 IST from recorded sizes only; submit `_up_twob_submit.py` de3410c7, reader `s2dec_twob_read.py` 8c84891d; gate PASS by hand 2 Dec 05:38 IST (smokes 24907775, 24907776, read as cells; parity 24907750 and 24907774 EQUAL to their recorded cells to 4 decimals); cells 24927125-24927915; nine preempted on 2-3 Dec and resubmitted once each after the reason was registered (25069611, 25069612, 25070222, 25070226, 25070227, 25071277-25071281); all 92 jobs COMPLETED by 00:40 IST 3 Dec; read by science 00:44 IST; output `scratch_audit/s2dec_twob_read_out.txt`; 21.4 GPU-h) — **At a FLOPs budget and a params budget together, does the frozen menu agent beat the strongest rule tilted to the same two budgets? No. On T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45, each with a params target of 0.75× what the rule keeps at that FLOPs, the agent (m1f with the recalibrated measurement, policies 42-44) minus the rule (rarF, seeds 47-48), with both plans tilted by the same second knob, is TEST 5k −0.145 [−0.434, +0.225] (val −0.107, 10k −0.126): AGENT-LEVEL. Every one of the 90 cells landed within 0.01 of both targets, with no infeasible plan. At FLOPs 0.20 alone the agent trails by −0.478 [−0.802, −0.158] (beside, no call); at 0.45 it is +0.189 [−0.324, +0.884]. The two-knob rule works as a tool: the params target costs both arms about 1.8 points against their FLOPs-only plans, at about 0.75× the params.** PRELIM.
+
+**Question.** Ido's 1 Dec GO asked for a rule that addresses FLOPs and params together, and the agent benchmarked against it. Phase A asks whether the frozen agent, which never saw a params target, beats the strongest rule once both get the same second knob. That knob tilts a plan along each group's params-per-FLOPs ratio, solved so that the plan lands on both targets. Phase B, an agent trained with two-budget episodes, is a later registration.
+
+**Method.**
+- **The second knob.** `src/two_budget.py`: a plan's per-group weights are tilted as w_g · r_g^(−θ), where r_g is the group's params cost share over its FLOPs cost share. θ = 0 is the plan unchanged, and θ > 0 cuts parameter-heavy groups harder. For each θ the plan's own size knob lands the FLOPs target F as before, and θ is searched until the params land on P too. A plan that cannot reach both is recorded as INFEASIBLE.
+- **Targets.** P = 0.75 × the params ratio that rarF's recorded cell keeps at F, rounded to 2 decimals (0.08 to 0.23 at F 0.20, 0.16 to 0.47 at F 0.45), written from recorded sizes only.
+- **Cells.** Recorded cells re-run on tree_v45 from their own logged env, changed only in the tree, the job name, the nice and the two-budget flags. The rule is rarF's cells (the recalibrated threshold rule, §448) at seeds 47 and 48. The agent is AGT-RAR2's flag-on cells (m1f with the recalibrated measurement, §463) with policies 42, 43 and 44. T1's 9 held-out CIFAR-100 networks × FLOPs 0.20 and 0.45 make 18 groups and 90 cells. G2 recovery (100 epochs, keep-last).
+- **Call (registered; §463's thresholds; TEST 5k; per group D = the agent's mean over 3 policies − the rule's mean over 2 seeds; 95 % bootstrap over networks).** AGENT-AHEAD if the mean is at least +0.30 with the low end above 0; AGENT-BEHIND if at most −0.30 or the high end below 0; AGENT-LEVEL otherwise.
+
+**The call. AGENT-LEVEL.**
+
+| quantity | groups | TEST 5k [95 % CI] | val | 10k |
+|---|---|---|---|---|
+| **agent − rule, both budgets (call)** | 18 | **−0.145 [−0.434, +0.225]** | −0.107 | −0.126 |
+| agent − rule, FLOPs 0.20 (beside) | 9 | −0.478 [−0.802, −0.158] | −0.444 | −0.461 |
+| agent − rule, FLOPs 0.45 (beside) | 9 | +0.189 [−0.324, +0.884] | +0.229 | +0.209 |
+| the rule, two budgets − its FLOPs-only cell (beside) | 18 | −1.748 [−2.804, −0.760] | −2.066 | −1.907 |
+| the agent, two budgets − its FLOPs-only cell (beside) | 54 cells | −1.820 [−2.817, −0.819] | −1.909 | −1.865 |
+
+Per group, TEST 5k, agent − rule (val in brackets):
+
+| network | F 0.20 (P) | D at 0.20 | F 0.45 (P) | D at 0.45 |
+|---|---|---|---|---|
+| DenseNet-40 | 0.23 | −0.36 (−0.79) | 0.45 | −0.82 (+0.08) |
+| MobileNetV2 ×0.75 | 0.20 | −1.15 (−1.67) | 0.40 | −0.22 (+0.03) |
+| MobileNetV2 ×1 | 0.18 | −1.23 (−1.08) | 0.38 | +0.69 (−0.70) |
+| ResNet-20 ×12 | 0.20 | −0.52 (+0.04) | 0.40 | −0.24 (−0.11) |
+| ResNet-20 ×8 | 0.21 | +0.34 (−0.23) | 0.43 | −0.05 (+0.92) |
+| ResNet-56 ×4 | 0.13 | −0.50 (−0.41) | 0.35 | +2.69 (+2.39) |
+| ResNet-56 ×8 | 0.19 | +0.17 (+0.59) | 0.47 | +0.16 (−0.26) |
+| VGG-16-BN | 0.08 | −0.37 (+0.42) | 0.19 | −0.28 (−0.02) |
+| VGG-19-BN | 0.08 | −0.69 (−0.87) | 0.16 | −0.23 (−0.26) |
+
+**Reported beside.**
+- **Landing [V].** All 90 cells within 0.01 of both targets; 0 INFEASIBLE; mean params kept / P 0.990-0.996 per arm. The tilt is larger for the agent's plans (mean θ +0.17 to +0.20) than for the rule's (+0.11, +0.12).
+- **The cost of the params target.** At the same FLOPs and about 0.75× the params, the rule loses 1.75 points and the agent 1.82 against their own FLOPs-only plans. The second knob is a working tool, and the paper reports it as one; at these targets, trading params for nothing in FLOPs is expensive for both.
+- **Where the agent stands.** It trails at FLOPs 0.20 on 7 of 9 networks (−0.36 to −1.23; ahead on ResNet-20 ×8 and ResNet-56 ×8). At 0.45 it is within 0.3 of the rule on 6 of 9, ahead by 2.69 on ResNet-56 ×4 and by 0.69 on MobileNetV2 ×1, and behind by 0.82 on DenseNet-40.
+- **Same picture as at equal FLOPs.** At equal FLOPs, this agent is level with this rule (+0.02, §463), and UNI is −0.445 behind at FLOPs 0.20 and +0.211 ahead at 0.45 (§485). Adding the params target and the same tilt to both leaves the pattern in place.
+- **No dead recovery [V].** None of the 90 cells.
+- **Preemptions.** Nine cells were preempted in three waves (2 Dec 22:04, 22:55; 3 Dec 00:07) and resubmitted once each; the reader follows the newest job per cell (90 of 90 read).
+- **Cost.** 21.4 GPU-h, including the preempted runs' partial time.
+
+**Reading.**
+- **The frozen agent does not gain from a second budget (registered).** By the thresholds set before the read, the agent is level with the two-knob rule. It is behind at FLOPs 0.20 (beside, the interval below zero), as at equal FLOPs.
+- **By the follow-up set before the read.** AGENT-LEVEL: "a frozen agent that never saw a params target does not gain from one; phase B is still the real test of a two-budget agent, ranked against studies 3 and 4 and DEPTH by the room each shows; the two-knob rule is reported as a tool either way." Studies 3 and 4 put the width-only agent at its ceiling (§483, §485). DEPTH's three-share action leaves +0.15 above a block-type rule (§486). Phase B's room above the two-knob rule is not measured yet. Ranked by room, phase B goes first only if a screen shows room at two budgets, and it is not trained before such a screen.
+- **Agent program, stated plainly.** Eight agent reads against the strongest rule (§463, §464, §481 ×2, §483, §485, §486, §487): none ahead. Three are ties. In two of them (§485, §486) the agent selects a rule. In this one it carries its equal-FLOPs tie into two budgets under the same knob as the rule.
+
+**Scope.** T1's 9 held-out CIFAR-100 networks at FLOPs 0.20 and 0.45 with one params target each (0.75× the rule's recorded params); the frozen menu agent m1f with three policies; the rule at two seeds; G2 recovery.
+
+**Not supported by this section:**
+- "the agent is behind under two budgets": the call is AGENT-LEVEL ([−0.434, +0.225]); the FLOPs 0.20 row is beside;
+- "a two-budget agent cannot beat the rule": phase B, an agent trained with two-budget episodes, has not run;
+- "the params target is costless": it costs about 1.8 points for both arms at these targets;
+- any claim about the sealed networks.
+
+**Next, as set before the read.** Phase B is ranked by room: before any two-budget train, a room screen at two budgets is registered as its own row. The two-knob rule is reported as a tool.
+
+Next §488.
