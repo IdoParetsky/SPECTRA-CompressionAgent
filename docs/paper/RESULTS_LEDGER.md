@@ -14928,4 +14928,57 @@ Per group, TEST 5k two-seed means (val in brackets), the rule alone and the orde
 
 **Next.** A confirmation, registered first, on more held-out networks with removable blocks, of two things: the depth rule fixed now (share 0.50, shallowest first, on networks with identity residual blocks; the rule alone elsewhere), and the frozen depth agent given the same order, both against rarF.
 
-Next §492.
+---
+## 492. (DCONF: queue row DCONF, registered 3 Dec 10:01 IST (commit e4654dc) before any DCONF code or cell, under Ido's standing GO and his 3 Dec GOs; amendment 1 (42e1780) before any script or cell; code SPECTRA_DEPTH_SCORE=shallow, default off (165ea82), deployed as tree_v47; reader `s3dec_dconf_read.py` 3b9576ac, stamped before any job (3852906); 281 GPU cells on tree_v47 (25088605-25096829; one preemption resubmitted as registered, 41d4796; all COMPLETED by 3 Dec 18:59 IST); read 3 Dec 19:05 IST; output `scratch_audit/s3dec_dconf_read_out.txt`) — **Confirmed on 12 networks never used (24 groups, two seeds). The depth rule fixed in advance (DRULE: on networks with identity residual blocks, half the FLOPs cut as whole blocks, shallowest first; rarF alone elsewhere) is above the strongest single rule, rarF: TEST 5k +1.020 [+0.242, +1.908] (val +0.880, 10k +0.950), AHEAD. The frozen depth-aware agent (DAG-S), trained only on 26 other networks, is above rarF by TEST 5k +0.994 [+0.252, +1.832] (val +0.856, 10k +0.925), AHEAD: the proof of concept that a frozen agent beats the strongest single rule while transferring. It does no more than the rule: DAG-S − DRULE −0.026 [−0.153, +0.106] (val −0.023, 10k −0.025), RULE-SELECTION.** PRELIM.
+
+**Question.** §491's combined rule was fitted leave-one-network-out on the networks it was scored on. On networks never used, do the rule, fixed before the read, and the frozen depth-aware agent given the same block order beat rarF, and does the agent add anything above the rule?
+
+**Method (registered).**
+- **Networks.** 12 never in T1's training catalog, never sealed, none in T1's held-out call set: ResNet-20 ×5 and ×14, ResNet-56 ×5, ×12 and ×14, WRN-16-4 and ResNet-32 on CIFAR-100; ResNet-20 ×8 and ×12, ResNet-56 ×4 and ×8 on CIFAR-10; and MobileNetV2 ×1.4 CIFAR-10 as the check where depth should not be taken. FLOPs 0.20 and 0.45, seeds 47 and 48: 24 groups.
+- **Options per group.** rarF alone; share 0.25 and share 0.50 of the FLOPs cut as whole blocks, shallowest first, rarF narrowing the rest (G2 recovery throughout).
+- **DRULE.** Share 0.50 when every removable block is a BasicBlock or WideBasic; rarF alone otherwise (amendment 1).
+- **DAG-S.** §486's recipe unchanged with the shallowest-first order: a linear softmax over the three options on 14 inputs read before recovery, REINFORCE on the paired val change after full recovery, trained on T1's 52 training contexts (26 networks × 2 budgets), seeds 42-44, frozen, argmax.
+- **Calls (§449's thresholds; TEST 5k over the 24 groups; 95 % bootstrap over networks, 2,000 draws, seed 0).** C1 DRULE − rarF and C2 DAG-S − rarF: AHEAD at +0.30 or more with the low end above 0. C3 DAG-S − DRULE: AGENT-ADDS, RULE-SELECTION or AGENT-LOSES. Both arms of each difference share the network's origin and recovery, so the honest difference equals the raw one.
+
+**The calls. C1 AHEAD; C2 AHEAD; C3 RULE-SELECTION.**
+
+| comparison | scope | groups | TEST 5k [95 %] | val | 10k |
+|---|---|---|---|---|---|
+| **DRULE − rarF (C1)** | pooled | 24 | **+1.020 [+0.242, +1.908]** | +0.880 | +0.950 |
+| **DAG-S − rarF (C2)** | pooled | 24 | **+0.994 [+0.252, +1.832]** | +0.856 | +0.925 |
+| **DAG-S − DRULE (C3)** | pooled | 24 | **−0.026 [−0.153, +0.106]** | −0.023 | −0.025 |
+| DRULE − rarF (beside) | FLOPs 0.20 | 12 | +1.773 [+0.500, +3.238] | +1.543 | +1.658 |
+| DRULE − rarF (beside) | FLOPs 0.45 | 12 | +0.266 [−0.065, +0.600] | +0.217 | +0.241 |
+| DAG-S − rarF (beside) | FLOPs 0.20 | 12 | +1.721 [+0.455, +3.163] | +1.504 | +1.612 |
+| DAG-S − rarF (beside) | FLOPs 0.45 | 12 | +0.267 [−0.026, +0.584] | +0.208 | +0.238 |
+| share 0.50 everywhere − rarF (beside) | pooled | 24 | +0.895 [+0.054, +1.872] | +0.762 | +0.828 |
+| share 0.25 everywhere − rarF (beside) | pooled | 24 | +0.417 [−0.129, +1.032] | +0.418 | +0.417 |
+| per-group choice on val, hindsight − rarF (beside) | pooled | 24 | +1.063 [+0.334, +1.893] | +1.073 | +1.068 |
+
+**Reported beside.**
+- **Families resampled too** (5 families, then their networks): C1 +1.020 [−0.084, +1.839], LEVEL by the thresholds; C2 +0.994 [+0.014, +1.800], AHEAD.
+- **Per network** (DRULE − rarF, mean of its two groups): 8 above, 3 below, 1 equal. The largest are the narrowest ResNets: ResNet-56 ×5 C100 +4.02, ResNet-20 ×5 C100 +3.42, ResNet-56 ×4 C10 +2.84. Below: ResNet-20 ×12 C10 −0.72, ResNet-32 C100 −0.42, ResNet-56 ×14 C100 −0.21. Groups more than 0.30 below rarF: DRULE 4 of 24, DAG-S 3, share 0.50 everywhere 6, share 0.25 everywhere 8.
+- **Where the agent and the rule differ:** 8 of 24 groups (WRN-16-4 C100 at both budgets, where the agent keeps the rule alone; ResNet-32 C100 at both; ResNet-20 ×8, ResNet-20 ×12 and ResNet-56 ×8 C10 at 0.20, where the agent takes share 0.25; ResNet-56 ×8 C10 at 0.45). The differences net to −0.62 points over 24 groups.
+- **The check network.** On MobileNetV2 ×1.4 C10 both keep the rule alone; share 0.50 would cost −1.38 (FLOPs 0.20) and −1.61 (0.45).
+- **The menu's room.** The per-group choice on val with hindsight is +1.063, 0.04 above DRULE: over these three options there is no room above the rule on these networks.
+- **Size.** At equal FLOPs (largest |ΔFLOPs| 0.0027, no caption), DRULE keeps 0.047 more of the parameters than rarF, DAG-S 0.044.
+- **§486's 6 networks** (the shallowest-first order was found on four of them, §490, §491; beside, no confirmation): DRULE and DAG-S both +1.668 [+0.289, +3.760], the same choice on all 12 groups. Pooled with the 12 new networks (36 groups): C1 +1.236 [+0.480, +2.200], C2 +1.219 [+0.487, +2.187], C3 −0.017 [−0.105, +0.072].
+- **The agent.** Its three seeds make the same argmax choice on 51 of 52 training contexts; mean training reward +0.565 to +0.569 val points against an in-sample ceiling of +0.683.
+- **Checks.** 281 cells read, none missing or dead; one preempted cell resubmitted as registered; origins within 0.58 points of their file names; the parity smoke equals WBLK's S cell to 4 decimals (the same 10 blocks); three share-0.25 cells on WRN-16-4 at FLOPs 0.45 remove no block (the share allows none), kept as read.
+
+**Reading.**
+- **By the calls registered before the read, the depth rule transfers and so does the agent (C1, C2 AHEAD).** A frozen agent trained offline on 26 networks, applied with no per-target training to 12 networks it never saw, is +0.99 above the strongest single rule: the transfer claim the thesis sets out to show, as the row's use states it.
+- **What the agent learned is the rule (C3 RULE-SELECTION).** It removes half the cut as whole blocks on narrow identity-residual networks and none on MobileNetV2, as the block-type rule does, and it adds nothing above that rule (−0.03). Over these three options, even a hindsight choice leaves 0.04 above the rule.
+- **Where the gain is.** At the deeper budget (FLOPs 0.20, +1.77) and on the narrowest ResNets. At FLOPs 0.45 it is +0.27 and its interval crosses zero. With families resampled as well as networks, the rule's interval reaches −0.08 and the agent's lower end is +0.01.
+
+**Scope.** 12 new networks of the training families (ResNet-20, -32 and -56 widths, WRN-16-4, MobileNetV2), 24 groups, two seeds, FLOPs budgets 0.20 and 0.45, CIFAR-10 and CIFAR-100, G2 recovery.
+
+**Not supported by this section:**
+- "the agent beats the strongest rule": it equals the depth rule fixed from the same evidence (C3);
+- "transfer to a new family": every held-out network is a new width or depth of a family in the training set;
+- "a gain at moderate budgets": at FLOPs 0.45 the interval crosses zero;
+- any claim about the sealed networks, or beyond CIFAR.
+
+**Next.** Decided with Gilad on 4 Dec (meeting brief, decision 1): whether the paper carries this as the transfer proof of concept with the rule beside it, and which test can separate the agent from the rule. Two candidates: a block type absent from training, where a rule from the same data has no entry; and a larger action set, measured for room first (§488 and §491 found none over the options measured).
+
+Next §493.
