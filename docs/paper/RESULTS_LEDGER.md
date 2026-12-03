@@ -14981,4 +14981,45 @@ Per group, TEST 5k two-seed means (val in brackets), the rule alone and the orde
 
 **Next.** Decided with Gilad on 4 Dec (meeting brief, decision 1): whether the paper carries this as the transfer proof of concept with the rule beside it, and which test can separate the agent from the rule. Two candidates: a block type absent from training, where a rule from the same data has no entry; and a larger action set, measured for room first (§488 and §491 found none over the options measured).
 
-Next §493.
+---
+## 493. (DRUN: queue row DRUN, registered 3 Dec 19:14 IST (commit 7e002c9) before any DRUN code or cell, under Ido's standing GO (efficiency studies at science's priority, 5 Nov; idle GPUs at once, 1 Dec); code stamped 19:17 (0c46897); the first smoke failed its gate (no origin timing line) and amendment 1 was stamped at 19:22 before any cell ran (c58f077: the timer times the origin only as a final-FT candidate, so SPECTRA_EVAL_FINAL_FT_ORIGIN=1 joined the changed keys); gate PASS 19:28 (38bd28d); 44 eval-only cells on tree_v47 (25107137-25107340, all COMPLETED by 19:55 IST); reader `s3dec_drun_read.py` 51d31a31; read 19:55 IST; output `scratch_audit/s3dec_drun_read_out.txt`) — **At the same FLOPs, the depth rule's networks run faster on a GPU than the strongest rule's. The depth gain (speed-up over the origin of share 0.50 shallowest first, divided by that of rarF alone) is 1.267× [1.192, 1.339] at batch 256 and 1.327× [1.290, 1.364] at batch 1 (geometric means over 22 groups of 11 networks): FASTER and FASTER. On the ten ResNets, rarF's width-only networks run at 0.98-1.11× their unpruned origins at batch 256, as §395 found on ResNet-56. Removing half the cut as whole blocks makes them 1.01-1.62× at batch 256 and 1.19-1.61× at batch 1.** PRELIM.
+
+**Question.** §395 found that width cuts give the small CIFAR ResNets no GPU speed: 37-61 % fewer FLOPs ran at 0.93-1.07× on DepGraph's ResNet-56. §492 confirmed that the depth rule beats rarF at equal FLOPs on 12 networks never used. Does removing whole blocks also turn the FLOPs cut into speed?
+
+**Method (registered).**
+- **Cells.** §492's held-out networks on which the depth rule takes depth (the 11 with BasicBlock or WideBasic blocks), at FLOPs 0.20 and 0.45, under rarF alone (r47) and share 0.50 shallowest first (d50S47): 44 cells. Each re-ran its DCONF cell from that job's logged env on tree_v47.
+- **Changed keys.** The timer was on (SPECTRA_EVAL_THROUGHPUT=1), with the origin as a candidate (SPECTRA_EVAL_FINAL_FT_ORIGIN=1). The final fine-tune ran 1 epoch and is never read. Determinism was off, so cudnn.benchmark was on while timing, as in §395.
+- **Timing.** fp32 eager PyTorch on an RTX 4090; images per second at batch 256 and ms at batch 1. The origin was timed in the same job as its candidate.
+- **Calls (95 % bootstrap over networks, 2,000 draws, seed 0, on the mean of log G).** The depth gain G per group = d50S47's speed-up over its origin divided by r47's. FASTER at a geometric mean of 1.10 or more with the low end above 1.00.
+
+**The calls. R256 FASTER; R1 FASTER.**
+
+| scope | groups | depth gain, batch 256 [95 %] | depth gain, batch 1 [95 %] |
+|---|---|---|---|
+| **pooled (R256, R1)** | 22 | **1.267 [1.192, 1.339]** | **1.327 [1.290, 1.364]** |
+| FLOPs 0.20 (beside) | 11 | 1.339 [1.251, 1.427] | 1.418 [1.375, 1.464] |
+| FLOPs 0.45 (beside) | 11 | 1.199 [1.119, 1.275] | 1.241 [1.202, 1.277] |
+
+**Reported beside.**
+- **Each arm against its origin.** rarF alone: 0.98-1.11× at batch 256 and 0.96-1.08× at batch 1 on the ten ResNets. Share 0.50: 1.01-1.62× and 1.19-1.61×. The largest gains are on ResNet-56 at FLOPs 0.20, where 10 of 25 blocks go: 1.43-1.62× at batch 256 and 1.55-1.61× at batch 1.
+- **WRN-16-4 C100** is compute-bound at batch 256: rarF alone already runs 2.35× (FLOPs 0.20) and 1.38× (0.45) its origin, and depth adds 1.15× and 1.18×. At batch 1, rarF gives 1.02-1.04× and depth adds 1.36× and 1.12×.
+- **Per group.** The depth gain at batch 256 is below 1.00 on 2 of 22 groups, both ResNet-20 at FLOPs 0.45 where 2 of 7 blocks go (×14 C100 0.992, ×8 C10 0.981). At batch 1 it is above 1.11 on every group.
+- **Plans.** 43 of 44 timed plans equal their DCONF cell's (params and FLOPs kept to 3 decimals, the cut's module hash and the removed blocks). With determinism off, ResNet-20 ×12 C10 at FLOPs 0.20 (d50S47) keeps params 0.221 against the DCONF cell's 0.208, with the same 3 blocks and FLOPs 0.199. It is kept as read: it is a plan of the same rule at the same budget.
+- **Size.** At equal FLOPs the depth plans keep more of the parameters (for example 0.360 against 0.194 on ResNet-56 ×5 C100 at FLOPs 0.20; §492: +0.047 on average).
+- **The frozen agent.** It chooses share 0.50 at all three seeds on 14 of these 22 groups (§492), so its networks share this speed there. Its other choices (mostly the rule alone or share 0.25) were not timed.
+- **Checks.** 44 of 44 COMPLETED; every line on an RTX 4090 with cudnn.benchmark=1; every FLOPs kept within 0.011 of its target; no flags.
+
+**Reading.**
+- **Removing blocks turns the FLOPs cut into speed where width cuts do not (R256, R1 FASTER).** With §492, at the same FLOPs the depth rule is both more accurate than the strongest single rule (+1.02 TEST 5k) and 1.27-1.33× faster on a GPU, on networks it was never fitted on.
+- [H] A shallower network launches fewer kernels and moves less memory per image, which is why the batch-1 gain (launch-bound) is the larger, and why it grows with the number of blocks removed.
+
+**Scope.** 11 networks (ResNet-20, -32 and -56 widths, WRN-16-4), CIFAR inputs (32×32), FLOPs 0.20 and 0.45, seed-47 plans; one GPU type (RTX 4090), fp32 eager PyTorch, one timing per job.
+
+**Not supported by this section:**
+- speed on other GPUs, on CPUs or edge devices, or under compiled or fused runtimes;
+- any accuracy: no accuracy is read from these cells (1-epoch fine-tune);
+- "the frozen agent's networks are faster": only its share-0.50 choices are covered (14 of 22 groups).
+
+**Next.** The draft carries it in §5.6 and the abstract. A timing of the depth rule at the literature's operating points (DepGraph's ResNet-56 at its published FLOPs) would put it beside Table 1.
+
+Next §494.
