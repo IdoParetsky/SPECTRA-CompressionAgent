@@ -14723,4 +14723,50 @@ Per group, TEST 5k, agent − rule (val in brackets):
 
 **Next, as set before the read.** Phase B is ranked by room: before any two-budget train, a room screen at two budgets is registered as its own row. The two-knob rule is reported as a tool.
 
-Next §488.
+## 488. (FAMROOM: queue row FAMROOM, registered 3 Dec 08:06 IST (commit 3d16896; the row's time corrected to the commit's in ad9aee0, both before the computation) under Ido's standing GO, the morning analysis promised on the report page after §487; zero GPU, read-only, login node; script `scratch_audit/s3dec_famroom.py` (blob 3d3ef7c5 = STEP0's loader `s26nov_step0_room.py` 779d1317 unchanged, plus the FAMROOM tables), run 08:07 IST; output `scratch_audit/s3dec_famroom.txt`; one decision per slice) — **How much does a per-network choice beat a rule keyed on the network's family? Not by the registered +0.30 in any slice. On STEP0's cells (four agent-free plans, 26 networks each on CIFAR-10 and CIFAR-100, FLOPs 0.45 and 0.20), the best plan per network, picked on the other seed's val, minus the plan that is best on the other architectures of the same family is val +0.23 [+0.10, +0.38] pooled (TEST 5k +0.20 [+0.06, +0.36], 10k +0.22; 104 network × budget cells): NO-ROOM in all four slices, the largest CIFAR-100 at FLOPs 0.20, val +0.28 [−0.05, +0.70] (TEST 5k +0.28, 10k +0.28). Four of the 104 cells (DenseNet-40, the one family with no peer) carry about a third of it; without them the room is val +0.16 (TEST 5k +0.12, 10k +0.14). Beside, on the actions measured since: the depth shares leave +0.15 above the block-type rule (§486), and the two budgets +0.05 for a per-network choice between the agent's plan and the rule's (§487).** PRELIM.
+
+**Question.** Eight agent reads against the strongest rule are none ahead (§463–§487), and two ties were rule selection (§485, §486). Before any further GPU screen or agent train, how much room does a learner have, on actions already measured, above a rule keyed on the network's family and fixed from other networks? An agent's edge has to come from that room.
+
+**Method.**
+- **Data.** STEP0's (§471) rows unchanged: ROOM-S's CIFAR-100 cells and PR's CIFAR-10 cells, 416 each, all read (5 same-point rows recovered as in PR-R2); the four plans floored sens_F, even cut, cost-aware rule and threshold rule (sthF); seeds 47-48; G2 recovery.
+- **Per-network choice.** STEP0's (a): per seed, the best of the four on the other seed's val, ties to sthF.
+- **Family rule.** For network n, the plan with the best mean val change over the other architectures of n's family (STEP0's nine-family map; same dataset and budget; networks with all four plans at both seeds; ties to sthF). With no other family member, the best plan over all other networks. It never uses n's own cells. Beside: the family pooled over both datasets, and one rule for all.
+- **Room** = per-network choice − family rule, per seed then the mean, per network × budget cell; mean over cells with a 95 % bootstrap.
+- **Decision (registered, on val; TEST beside, never used to pick).** Per slice (dataset × budget): ROOM if the room is at least +0.30 with the low end above 0, else NO-ROOM.
+
+**The decision. NO-ROOM in all four slices.**
+
+| slice | cells | per-net − sthF, val / 5k | family rule − sthF, val / 5k | **per-net − family rule: val [95 %]** | TEST 5k [95 %] | 10k | decision |
+|---|---|---|---|---|---|---|---|
+| CIFAR-10, FLOPs 0.45 | 26 | +0.15 / +0.07 | −0.05 / −0.03 | **+0.19 [+0.05, +0.36]** | +0.10 [−0.01, +0.22] | +0.15 | NO-ROOM |
+| CIFAR-10, FLOPs 0.20 | 26 | +0.04 / +0.08 | −0.18 / −0.16 | **+0.23 [−0.02, +0.51]** | +0.24 [−0.02, +0.56] | +0.23 | NO-ROOM |
+| CIFAR-100, FLOPs 0.45 | 26 | +0.16 / +0.04 | −0.06 / −0.15 | **+0.22 [−0.02, +0.50]** | +0.19 [−0.09, +0.54] | +0.20 | NO-ROOM |
+| CIFAR-100, FLOPs 0.20 | 26 | +0.64 / +0.60 | +0.36 / +0.32 | **+0.28 [−0.05, +0.70]** | +0.28 [−0.06, +0.74] | +0.28 | NO-ROOM |
+| pooled (beside) | 104 | +0.25 / +0.19 | +0.02 / −0.01 | **+0.23 [+0.10, +0.38]** | +0.20 [+0.06, +0.36] | +0.22 | — |
+
+Beside, pooled: per-net minus the family rule pooled over both datasets, val +0.22 (TEST 5k +0.18); minus one rule for all, val +0.29 (TEST 5k +0.22).
+
+**Reported beside.**
+- **Where the room sits (val / TEST 5k, both datasets).** DenseNet-40, the one family with no peer, so its rule is the one-rule-for-all fallback (sthF), while its own pick is the cost-aware rule on every seed: +1.11 / +1.46 at 0.45, +2.79 / +3.02 at 0.20. The thin ResNet-20s: +1.01 / +0.82 at 0.45, +0.79 / +0.44 at 0.20. The thin ResNet-56s at 0.20: +0.90 / +1.16. The Wide-ResNets at 0.45: +0.49 / +0.39. None on MobileNetV2 (−0.06, −0.13 val), VGG-BN (+0.13, −0.04), the chenyaofo ResNets, PreAct-ResNet or RepVGG (each within ±0.05 on val).
+- **Without the peerless family.** Over the other 100 cells, val +0.16, TEST 5k +0.12, 10k +0.14 (from the per-cell rows).
+- **The family rule alone** is level with sthF pooled (val +0.02, TEST 5k −0.01). It gains on CIFAR-100 at 0.20 (+0.36 / +0.32) and loses on CIFAR-10 at 0.20 (−0.18 / −0.16). Within a family, the best plan on the other networks changes with the network held out in 7 of the 9 families (all but MobileNetV2 and the peerless DenseNet-40).
+- **The depth shares (§486; not decided here).** Per group, the share with the best val minus the block-type rule from the training networks, RF-A: TEST 5k +0.154 pooled (+0.308 at 0.20, +0.000 at 0.45), a ceiling with in-sample val, on 6 held-out networks.
+- **The two budgets (§487's per-group table; not decided here).** Per group, the agent's plan where its val is ahead, else the rule's: TEST 5k +0.05 over the rule (−0.08 at 0.20, +0.18 at 0.45; val +0.25 in-sample). The better of the two with hindsight is the bound: TEST 5k +0.23 (+0.06 at 0.20, +0.39 at 0.45). There are no training networks at two budgets, so no family rule exists to subtract. 10k is not in the per-group table.
+
+**Reading.**
+- **By the rule set before the computation, the four-plan action is closed for a learner.** Per its registered use, no GPU screen or agent train follows on it, and the paper reports the family rule beside the strongest rule.
+- **The room is real but small [V].** A per-network choice is +0.20 (TEST 5k) above the family rule pooled, with the low end above zero. A third (val) to two-fifths (TEST 5k) of it is one network with no family peer; over the other 100 cells it is TEST 5k +0.12. That is about half the registered bar, and an agent would have to find it from features without the other seed's val.
+- **Every action measured so far leaves less than +0.30 above a rule keyed on the family:** the four plans (+0.20 pooled, +0.28 at most per slice), the three depth shares (+0.15), and the choice between the agent's and the rule's plans at two budgets (+0.05). This fits the ties in §485-§487 [H]: on these actions a rule keyed on the family takes almost everything a per-network choice could, so a learner that ties the strongest rule is doing rule selection.
+- **What would leave room [H].** An action that a family rule cannot follow: the within-family variation that the thin ResNets show (a choice that depends on width), which blocks to remove rather than how many, or width and depth chosen together. None of these is measured, and each needs its own room screen, registered first, before any agent.
+
+**Scope.** STEP0's cells (26 networks × 2 datasets × 2 budgets, the four agent-free plans, two seeds, G2 recovery); the family map of §471; §486's six held-out networks; §487's nine held-out networks. Zero GPU.
+
+**Not supported by this section:**
+- "no learner can beat the family rule": the room is +0.20 (TEST 5k), with the low end above zero; the decision is about the +0.30 bar;
+- "the family rule is the strongest rule": it is level with sthF pooled (−0.01 TEST 5k) and is reported beside it;
+- any claim about actions not measured here (which blocks, width and depth together, a continuous share);
+- any claim about the sealed networks.
+
+**Next, as set before the computation.** NO-ROOM in every slice: no GPU screen or agent train on the four-plan action. The agent program's next step, if any, is a room screen on an action a family rule cannot follow, registered as its own row; science brings that choice and the paper's line to Gilad on 10 Dec.
+
+Next §489.
