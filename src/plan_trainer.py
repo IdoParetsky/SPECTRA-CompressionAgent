@@ -109,6 +109,22 @@ proxy on, ``pr_steps`` and ``pr_lr`` are named after ``| av2:`` and written to e
 another proxy, another S or another lr is refused (``check_resume``); PR_GRAPH (the steps as CUDA graphs, speed only) is
 named there but not written. PR_LR or PR_GRAPH without a ``pr<S>`` proxy is refused before any origin is read. With the
 proxy another name the loop is the loop of the blob 878dc847 (``tests/test_c2_probe_reward.py``).
+
+WREG (3 Dec 2026, queue row WREG; default off, ``SPECTRA_PLAN_WREG=<kind>:<E>:<eps_w>:<eps_kl>``, ``wreg_settings``): a
+weighted-regression update in place of the advantage loss. Per instance the K plans' rewards set weights ``w`` (sum 1,
+``wreg_weights``): ``vmpo`` keeps the top ceil(K / 2) plans and weights them by softmax(r / eta), eta solved per instance
+so that the weights' KL from uniform over the top half is ``eps_w`` (MPO's non-parametric E-step, Abdolmaleki et al.
+2018; scale-free); ``top1`` puts all the weight on the best plan. The loss is minus the weighted log-density of the K
+plans (the scores' term, plus the logits' term on the menu line, and the entropy bonus where MENU_ENT is on), summed
+over the plans (the weights already sum to 1). At each update, step 1 is today's step; steps 2..E (E = ``<E>``) reuse the
+same batch's instances with the means recomputed by the moving policy, and stop at once when the batch's mean
+per-dimension KL of the moving policy's means from the update's start passes ``eps_kl`` (a trust region); the averaged
+weights update once per batch, after the last step taken. No reward is read and no generator is drawn from by the extra
+steps. With STATE on, the batch's stored instances (E >= 2) travel in ``trainer_state.pt`` under ``av2["wreg"]``, so
+a state written mid-batch resumes like the uninterrupted run. Each record gains ``wreg`` (``eta``, ``ess`` and, on the
+instance that closes a batch, ``steps`` and ``kl``). Refused (ValueError, before any origin is read): a malformed spec,
+and WREG with EXIT, MIRROR, SPLIT, ADV, GNORM, MENU_SIGMA_ANNEAL or FS_GUARD. With it unset the loop is the loop of the
+blob e28f9873 (``tests/test_wreg.py``).
 """
 
 import json
@@ -686,24 +702,27 @@ class PolicyEma:
             self.shadow[name].copy_(value.to(device=self.shadow[name].device, dtype=self.shadow[name].dtype))
 
 
-def av2_state(ema=None, adv_scale=None, exit=None, room=None):
+def av2_state(ema=None, adv_scale=None, exit=None, room=None, wreg=None):
     """What ``trainer_state`` keeps under ``av2``: the averaged weights and the running advantage scale, and under
     EXIT (``exit`` = its ``ExitBuffer``) the replay buffer and its generator under ``exit``, and under ROOM (``room`` =
-    its ``RoomSampler``) the sampler's scores under ``room``; None when none is on."""
-    if ema is None and adv_scale is None and exit is None and room is None:
+    its ``RoomSampler``) the sampler's scores under ``room``, and under WREG (``wreg`` = its ``WregBatch``) the batch's
+    stored instances under ``wreg``; None when none is on."""
+    if ema is None and adv_scale is None and exit is None and room is None and wreg is None:
         return None
     out = {"ema": None if ema is None else ema.state(), "adv_scale": None if adv_scale is None else adv_scale.state()}
     if exit is not None:
         out["exit"] = exit.state()
     if room is not None:
         out["room"] = room.state()
+    if wreg is not None:
+        out["wreg"] = wreg.state()
     return out
 
 
-def restore_av2(state, path, ema=None, adv_scale=None, exit=None, room=None):
+def restore_av2(state, path, ema=None, adv_scale=None, exit=None, room=None, wreg=None):
     """Put ``av2_state`` back from a resumed ``state``; a state that lacks what a flag needs is refused."""
     saved = state.get("av2") or {}
-    for name, target in (("ema", ema), ("adv_scale", adv_scale), ("exit", exit), ("room", room)):
+    for name, target in (("ema", ema), ("adv_scale", adv_scale), ("exit", exit), ("room", room), ("wreg", wreg)):
         if target is None:
             continue
         if not saved.get(name):
@@ -1022,6 +1041,201 @@ def exit_replay(policy, instances, buffer, ex, cfg, sigma, menu=None, res=None, 
         loss.backward()
 
 
+# ------------------------------------------------------------------ WREG (3 Dec 2026; default off)
+
+WREG_BLOCKED = (("mirror", "MIRROR"), ("split", "SPLIT"), ("adv", "ADV"), ("gnorm", "GNORM"),
+                ("menu_sigma_anneal", "MENU_SIGMA_ANNEAL"), ("fs_guard", "FS_GUARD"))  # ROOM is allowed beside WREG
+
+
+def wreg_settings(cfg, menu=None, av2=None, ex=None):
+    """``SPECTRA_PLAN_WREG`` (queue row WREG; unset = off: None, and the run is as before):
+    ``kind:E:eps_w:eps_kl`` -> ``{"spec", "kind", "steps", "eps_w", "eps_kl"}``. ``kind`` is ``vmpo`` or ``top1`` (any
+    case); E (optimizer steps per update) a decimal integer of at least 1; ``eps_w`` a number: under ``vmpo`` in
+    (0, log(ceil(K / 2))), under ``top1`` exactly 0; ``eps_kl`` a number of at least 0, above 0 when E >= 2. ``spec`` is
+    the canonical string (the checkpoint meta's ``wreg``, which ``check_resume`` compares like every meta key). Refused
+    (ValueError): a malformed spec, and WREG together with EXIT (``ex`` not None) or with MIRROR, SPLIT, ADV, GNORM,
+    MENU_SIGMA_ANNEAL or FS_GUARD (``av2``'s keys); the caller reads this beside ``exit_settings``, before any origin is
+    read. ``menu`` is accepted for the caller's symmetry: the menu line weights the same plans, under the same fields."""
+    raw = _env("WREG", "")
+    if not raw:
+        return None
+    parts = raw.split(":")
+
+    def refuse(why):
+        raise ValueError(f"SPECTRA_PLAN_WREG={raw!r}: {why}; expected kind:E:eps_w:eps_kl (kind vmpo or top1, E steps >= 1, "
+                         f"eps_w in (0, log(ceil(K / 2))) for vmpo and 0 for top1, eps_kl >= 0 and > 0 when E >= 2)")
+
+    if len(parts) != 4 or parts[0].strip().lower() not in ("vmpo", "top1"):
+        refuse("not four fields starting with vmpo or top1")
+    kind = parts[0].strip().lower()
+    if not parts[1].strip().isdecimal():
+        refuse(f"E {parts[1].strip()!r} is not a non-negative integer")
+    steps = int(parts[1])
+    try:
+        eps_w, eps_kl = float(parts[2]), float(parts[3])
+    except ValueError:
+        refuse(f"eps_w {parts[2].strip()!r} or eps_kl {parts[3].strip()!r} is not a number")
+    if not (math.isfinite(eps_w) and math.isfinite(eps_kl)):
+        refuse("eps_w and eps_kl must be finite")
+    if steps < 1:
+        refuse(f"E={steps} is below 1")
+    if kind == "vmpo":
+        n_top = -(-cfg.k // 2)
+        if not 0.0 < eps_w < math.log(n_top):
+            refuse(f"eps_w={eps_w:g} is outside (0, log({n_top})) = (0, {math.log(n_top):g}) for K={cfg.k}")
+    elif eps_w != 0.0:
+        refuse(f"top1 takes eps_w=0, not {eps_w:g}")
+    else:
+        eps_w = 0.0
+    if eps_kl < 0.0:
+        refuse(f"eps_kl={eps_kl:g} is below 0")
+    if steps >= 2 and eps_kl <= 0.0:
+        refuse(f"E={steps} needs eps_kl above 0")
+    if ex is not None:
+        raise ValueError(f"SPECTRA_PLAN_WREG={raw!r} cannot be combined with SPECTRA_PLAN_EXIT")
+    for key, flag in WREG_BLOCKED:
+        if key in (av2 or {}):
+            raise ValueError(f"SPECTRA_PLAN_WREG={raw!r} cannot be combined with SPECTRA_PLAN_{flag}")
+    return {"spec": f"{kind}:{steps}:{eps_w:g}:{eps_kl:g}", "kind": kind, "steps": steps, "eps_w": eps_w,
+            "eps_kl": eps_kl}
+
+
+def _wreg_weights_list(values, kind, eps_w):
+    """``(w, eta)`` of ``wreg_weights`` on a list of K Python floats (the whole of the arithmetic, in ``math`` floats)."""
+    k = len(values)
+    order = sorted(range(k), key=lambda i: -values[i] if values[i] == values[i] else math.inf)  # stable; NaN last
+    w = [0.0] * k
+    if kind == "top1":
+        w[order[0]] = 1.0
+        return w, 0.0
+    n_top = -(-k // 2)
+    top = order[:n_top]
+    r_max, span = values[top[0]], values[top[0]] - values[top[-1]]
+    if span <= 1e-12:  # the top half reads alike: no signal inside it
+        for i in top:
+            w[i] = 1.0 / n_top
+        return w, None
+    tied = [i for i in top if values[i] == r_max]
+    if eps_w >= math.log(n_top / len(tied)):  # the KL's supremum (eta -> 0): all the weight on the tied maxima
+        for i in tied:
+            w[i] = 1.0 / len(tied)
+        return w, 0.0
+
+    def log_weights(eta):
+        a = [(values[i] - r_max) / eta for i in top]  # a[0] = 0 is the largest
+        lse = math.log(sum(math.exp(x) for x in a))
+        return [x - lse for x in a]
+
+    def kl_of(eta):  # KL(w || uniform over the top half) = sum w log(n_top w), strictly decreasing in eta
+        return sum(math.exp(x) * x for x in log_weights(eta)) + math.log(n_top)
+
+    lo, hi = math.log(1e-8 * span), math.log(1e8 * span)
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if kl_of(math.exp(mid)) > eps_w:
+            lo = mid
+        else:
+            hi = mid
+    eta = math.exp(0.5 * (lo + hi))
+    for i, x in zip(top, log_weights(eta)):
+        w[i] = math.exp(x)
+    return w, eta
+
+
+def wreg_weights(r, kind, eps_w):
+    """``(w, info)`` of ``SPECTRA_PLAN_WREG``: the weights of one instance's K plans from its rewards ``r`` (a 1-D float
+    tensor): ``w`` like ``r`` (device, dtype), non-negative, summing to 1; ``info = {"eta", "ess"}``, ess = 1 / sum(w^2).
+    ``top1``: all the weight on the first index of the maximum reward (eta 0). ``vmpo`` (MPO's per-instance E-step): the
+    n_top = ceil(K / 2) best plans (a tie goes to the lower index) weighted by exp((r - max r) / eta), eta > 0 solved
+    (200 bisection steps on log eta over [1e-8, 1e8] x the top half's span) so that KL(w || uniform over the top half) =
+    ``eps_w``; the top half reading alike (span <= 1e-12) gives the uniform weights (eta None), ``eps_w`` at or above the
+    KL's supremum log(n_top / n_max) (n_max plans tied at the maximum) the uniform weights over the tied maxima (eta 0).
+    Scale-free: r -> c r + b (c > 0) gives the same w."""
+    values = [float(v) for v in r.detach().cpu().double().tolist()]
+    w, eta = _wreg_weights_list(values, kind, float(eps_w))
+    return (torch.tensor(w, dtype=r.dtype, device=r.device),
+            {"eta": eta, "ess": 1.0 / sum(x * x for x in w)})
+
+
+def wreg_loss(w, z, mu, sigma, batch, u=None, psi=None, sigma_u=None):
+    """One instance's WREG loss before the entropy bonus: minus the weighted log-density of its K plans, summed over the
+    plans (the weights sum to 1), over BATCH. Off the menu the density is the scores'; on it (``u`` given) the scores'
+    and the logits' (``plan_agent.menu_log_prob``, one value per plan)."""
+    lp = plan_agent.log_prob(z, mu, sigma) if u is None else plan_agent.menu_log_prob(z, mu, sigma, u, psi, sigma_u)
+    return -(w * lp).sum() / batch
+
+
+def _on_cpu(value):
+    return value.detach().cpu().clone() if torch.is_tensor(value) else value
+
+
+class WregBatch:
+    """WREG's instances of the batch in progress, kept only when E >= 2 (the extra steps' inputs): each entry is
+    ``(instance index, kappa, budget, z, u, w, sigma, x, mu0, psi0, beta_t)`` -- the K draws (``u`` None off the menu),
+    their weights, the scores' sigma, the menu head's network-level inputs ``x`` (None off the menu), the means the
+    draws were taken around (the KL's reference) and the entropy weight. Emptied after each update; ``state`` / ``load``
+    are what ``trainer_state`` keeps under ``av2["wreg"]`` (a state written mid-batch carries the entries)."""
+
+    def __init__(self):
+        self.entries = []
+
+    def add(self, *entry):
+        self.entries.append(tuple(entry))
+
+    def clear(self):
+        del self.entries[:]
+
+    def state(self):
+        return {"entries": [tuple(_on_cpu(value) for value in entry) for entry in self.entries]}
+
+    def load(self, state):
+        self.entries = [tuple(entry) for entry in state["entries"]]
+
+
+def wreg_extra_steps(policy, optimizer, instances, batch, wreg, cfg, menu=None):
+    """WREG's steps 2..E of one update, on the batch's stored instances (``WregBatch``), after step 1 (the caller's).
+    Each step recomputes every instance's mean (and, on the menu line, its logits) under the moving policy and measures
+    the batch's KL from the means the draws were taken around: the mean over the instances of [sum_g (mu - mu0)^2 /
+    (2 sigma^2) + sum_j (psi - psi0)^2 / (2 menu_sigma^2)] / D, D = the score plus logit dimensions. Above ``eps_kl``
+    the update stops there, without a step; else one step on the summed weighted losses (the same weights, draws and
+    entropy weight, each over BATCH), clip at 1.0, at the lr step 1 used. Returns ``(steps taken, last KL measured)``
+    (1 and 0.0 when there is no step 2). No reward is read and no generator is drawn from."""
+    steps, kl = 1, 0.0
+    for _ in range(2, wreg["steps"] + 1 if batch.entries else 0):
+        optimizer.zero_grad()
+        items, kls = [], []
+        for index, kappa, budget, z, u, w, sigma, x, mu0, psi0, beta_t in batch.entries:
+            inst = instances[index]
+            state = inst.state_at(kappa, budget)
+            mu = policy(state, inst.token_mask, inst.token_k, inst.n_groups)
+            psi = None if u is None else policy.menu_logits(state, x.to(mu.device) if torch.is_tensor(x) else x)  # a resumed x is on the CPU
+            moved = ((mu.detach() - mu0.to(mu.device)) ** 2).sum() / (2.0 * float(sigma) ** 2)
+            dims = mu.numel()
+            if psi is not None:
+                moved = moved + ((psi.detach() - psi0.to(psi.device)) ** 2).sum() / (2.0 * float(menu["sigma"]) ** 2)
+                dims += psi.numel()
+            kls.append(float(moved) / dims)
+            items.append((z, u, w, sigma, mu, psi, beta_t))
+        kl = statistics.mean(kls)
+        if kl > wreg["eps_kl"]:
+            break
+        loss = 0.0
+        for z, u, w, sigma, mu, psi, beta_t in items:
+            device = mu.device
+            if psi is None:
+                term = wreg_loss(w.to(device), z.to(device), mu, sigma, cfg.batch)
+            else:
+                term = wreg_loss(w.to(device), z.to(device), mu, sigma, cfg.batch, u.to(device), psi, menu["sigma"])
+                if beta_t > 0:
+                    term = term - beta_t * plan_agent.menu_entropy(psi) / cfg.batch
+            loss = loss + term
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+        optimizer.step()
+        steps += 1
+    return steps, kl
+
+
 def run(env, shard):
     cfg = config()
     floor = min_width()
@@ -1036,6 +1250,7 @@ def run(env, shard):
     menu = menu_settings(mode, budgets)  # v36; None = off: a wrong menu fails here, before the origins are read
     av2 = av2_settings(cfg, res, menu)  # AGENT-V2; {} = every flag unset: a wrong flag fails here too
     ex = exit_settings(cfg, menu, av2)  # EXIT; None = unset: a wrong spec, or one beside an incompatible flag, fails here too
+    wreg = wreg_settings(cfg, menu, av2, ex)  # WREG; None = unset: a wrong spec, or one beside an incompatible flag, fails here too
     pr_kind, pr_n = plan_agent.parse_proxy(cfg.proxy, ce=True, pr=True)
     pr_steps, pr_epochs = (pr_n if pr_kind == "pr" else 0), []  # C2-RT; 0 = another reward: all below as before
     share_floor = plan_agent.MENU_SHARE_FLOOR  # what the mean plan drops; the run's own under MENU_BOUND / SHARE_FLOOR
@@ -1060,7 +1275,8 @@ def run(env, shard):
                       + (f" init={init}" if init else "")
                       + (" state=1" if keep else "") + (f" resume={resume}" if resume else "")
                       + av2_line(av2)
-                      + (f" exit={ex['spec']} ({ex['rounds'] * cfg.k} evaluations per instance)" if ex else ""))
+                      + (f" exit={ex['spec']} ({ex['rounds'] * cfg.k} evaluations per instance)" if ex else "")
+                      + (f" wreg={wreg['spec']}" if wreg else ""))
     if menu is not None:
         psi0 = [menu["init"]] + [0.0] * (len(menu["kinds"]) - 1)
         if "menu_bound" in av2:  # AGENT-V2: the untrained head's logits under the bound
@@ -1156,7 +1372,8 @@ def run(env, shard):
             **({"fs_lr": plan_agent.fs_lr()} if cfg.proxy.startswith("fs") else {}),
             **({"init": init} if init else {}),
             **av2_meta(av2),  # AGENT-V2: one key per flag that is on; nothing with none on
-            **({"exit": ex["spec"]} if ex else {})}  # EXIT: the canonical spec, which check_resume compares
+            **({"exit": ex["spec"]} if ex else {}),  # EXIT: the canonical spec, which check_resume compares
+            **({"wreg": wreg["spec"]} if wreg else {})}  # WREG: likewise (check_resume compares every meta key)
     if av2.get("contract"):  # AGENT-V2 (F15): the contract the states above were built under
         meta["state_contract"] = plan_agent.state_contract(instances[0].spans)
     if init_blob is not None:
@@ -1183,7 +1400,7 @@ def run(env, shard):
 
     def save_state(count):
         write_state(state_path, trainer_state(policy, optimizer, rng, count, meta, chain,
-                                                         av2_state(ema, adv_scale, exitbuf, room)))
+                                                         av2_state(ema, adv_scale, exitbuf, room, wbatch)))
         last_state[0] = count
         into = count % cfg.batch
         utils.print_flush(f"[plan] state {state_path} at {count} instances"
@@ -1198,8 +1415,10 @@ def run(env, shard):
     ema = PolicyEma(policy, av2["ema"]) if "ema" in av2 else None
     exitbuf = ExitBuffer(ex["buffer"], cfg.seed) if ex else None  # EXIT: the replay buffer and its own generator
     room = RoomSampler([inst.name for inst in instances], **av2["room"]) if "room" in av2 else None  # ROOM: the draw
-    if state is not None and (ema is not None or adv_scale is not None or exitbuf is not None or room is not None):
-        restore_av2(state, resume, ema, adv_scale, exitbuf, room)
+    wbatch = WregBatch() if wreg else None  # WREG: the batch in progress's instances (kept only for E >= 2)
+    if state is not None and (ema is not None or adv_scale is not None or exitbuf is not None or room is not None
+                              or wbatch is not None):
+        restore_av2(state, resume, ema, adv_scale, exitbuf, room, wbatch)
     mirror, split, gnorm = bool(av2.get("mirror")), bool(av2.get("split")), av2.get("gnorm")
     beta, anneal, menu_log = av2.get("menu_entropy", 0.0), bool(av2.get("menu_sigma_anneal")), bool(av2.get("menu_log"))
     guard, cosine, points = "fs_guard" in av2, av2.get("lr_schedule") == "cosine", av2.get("kappa_points")
@@ -1291,8 +1510,8 @@ def run(env, shard):
             room_s = room.score_of(room.signal, rewards, r_prior)
             room.update(idx, it, room_s)
         r = torch.tensor(rewards, device=mu.device, dtype=mu.dtype)
-        if ex is not None:  # EXIT: no advantages; the search's target below replaces the estimator
-            adv = None
+        if ex is not None or wreg is not None:  # EXIT: no advantages; the search's target below replaces the estimator
+            adv = None  # (WREG: the weights below replace them)
         elif adv_mode is None and not split:
             adv = r - r.mean()
             if cfg.norm_adv:
@@ -1304,7 +1523,18 @@ def run(env, shard):
         # The action is the raw z ~ N(mu, sigma²), under the trust region too: zmax squashes it only inside the decode,
         # a deterministic map from action to plan, so log_prob(z) is still the exact log-density of what was sampled and
         # the REINFORCE estimate stays unbiased (no tanh Jacobian: no density is taken of the squashed scores).
-        if ex is not None:  # EXIT: minus the policy's log-density of the search's target (no policy-gradient term)
+        if wreg is not None:  # WREG: minus the weighted log-density of the K plans, the weights from their rewards
+            w, winfo = wreg_weights(r, wreg["kind"], wreg["eps_w"])
+            beta_t = 0.0
+            if at is None:
+                loss = wreg_loss(w, z, mu, sigma, cfg.batch)
+            else:  # the action is (z, u): the scores' and the logits' densities, the logits' at the menu's own sigma
+                loss = wreg_loss(w, z, mu, sigma, cfg.batch, u, psi, menu["sigma"])
+                if beta > 0:  # the entropy bonus on the mean shares, as EXIT's and AGENT-V2's
+                    beta_t = beta * max(0.0, 1.0 - it / max(1.0, cfg.sigma_decay * cfg.instances))
+                    entropy = plan_agent.menu_entropy(psi)
+                    loss = loss - beta_t * entropy / cfg.batch
+        elif ex is not None:  # EXIT: minus the policy's log-density of the search's target (no policy-gradient term)
             lp = plan_agent.log_prob(search["z"].unsqueeze(0), mu, sigma).sum()
             if at is not None:  # the menu logits' target too, at the logits' own sigma
                 lp = lp + plan_agent.log_prob(search["u"].unsqueeze(0), psi, menu["sigma"]).sum()
@@ -1336,7 +1566,12 @@ def run(env, shard):
         loss.backward()
         if ex is not None:  # EXIT: the target joins the buffer after its own live gradient
             exitbuf.add(instances.index(inst), kappa, budget, search["z"], search["u"])
+        if wreg is not None and wreg["steps"] >= 2:  # WREG: what steps 2..E of this batch's update need (E = 1 needs none)
+            wbatch.add(instances.index(inst), kappa, budget, z.detach(), u.detach() if at is not None else None, w,
+                       sigma, at["x"] if at is not None else None, mu.detach(),
+                       psi.detach() if at is not None else None, beta_t)
         grad = None
+        wsteps = wkl = None  # WREG: the steps taken and the last KL measured, set by the update that this instance closes
         if (it + 1) % cfg.batch == 0:
             if ex is not None:  # EXIT: the replay minibatches' gradients join the live ones before the clip
                 exit_replay(policy, instances, exitbuf, ex, cfg, sigma, menu, res, floor)
@@ -1345,6 +1580,9 @@ def run(env, shard):
                 for group in optimizer.param_groups:
                     group["lr"] = lr_at(cfg, it)
             optimizer.step()
+            if wreg is not None:  # WREG: steps 2..E on the same batch, at this lr, the averaged weights below after the last
+                wsteps, wkl = wreg_extra_steps(policy, optimizer, instances, wbatch, wreg, cfg, menu)
+                wbatch.clear()
             if ema is not None:
                 ema.update(policy)
             optimizer.zero_grad()
@@ -1390,6 +1628,12 @@ def run(env, shard):
             record["exit"] = {"round_max": [max(v) for v in rounds], "round_mean": [statistics.mean(v) for v in rounds],
                               "target_r": target_r, "sigma_last": search["sigma"]}
             line += f" | exit r1 max {max(rounds[0]):+.2f} r{ex['rounds']} max {max(rounds[-1]):+.2f} target {target_r:+.2f}"
+        if wreg is not None:  # WREG: the weights' temperature and effective sample size; on a batch's last instance the steps
+            record["wreg"] = {"eta": winfo["eta"], "ess": winfo["ess"]}  # taken and the last KL measured
+            line += f" | wreg ess={winfo['ess']:.2f}"
+            if wsteps is not None:
+                record["wreg"]["steps"], record["wreg"]["kl"] = wsteps, wkl
+                line += f" steps={wsteps} kl={wkl:.3g}"
         if (it + 1) % cfg.ref_every == 0 or it == 0:
             plan_widths, info = mean_plan(policy, inst, kappa, cfg, budget, floor, prior, zmax, at, share_floor)
             record["mean_plan"] = {"r": inst.reward(plan_widths, cfg.proxy, batches), "kept": info["kept"]}
@@ -1420,6 +1664,10 @@ def run(env, shard):
             for group in optimizer.param_groups:
                 group["lr"] = lr_at(cfg, done - 1)
         optimizer.step()
+        if wreg is not None:  # WREG: steps 2..E on the partial batch's stored instances
+            wsteps, wkl = wreg_extra_steps(policy, optimizer, instances, wbatch, wreg, cfg, menu)
+            wbatch.clear()
+            utils.print_flush(f"[plan] wreg closing step after {done} instances: steps={wsteps} kl={wkl:.3g}")
         if ema is not None:
             ema.update(policy)
         optimizer.zero_grad()
