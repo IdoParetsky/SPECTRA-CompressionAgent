@@ -15022,4 +15022,66 @@ Per group, TEST 5k two-seed means (val in brackets), the rule alone and the orde
 
 **Next.** The draft carries it in §5.6 and the abstract. A timing of the depth rule at the literature's operating points (DepGraph's ResNet-56 at its published FLOPs) would put it beside Table 1.
 
-Next §494.
+---
+
+## 494. (WREG: queue row WREG, registered 3 Dec 14:36 IST (commit ca6c32d) before any WREG code, script or job, under Ido's 3 Dec GOs (is the DRL core as good as it can be; implement and retest the most promising improvement) on the 3 Dec learner scan (`docs/paper/lit/LIT_DRL_CORE_3DEC.md` §3); zero GPU, partition cpu. Phase A: driver `s3dec_wreg_a.sh` ba900e27 and reader `s3dec_wreg_a_read.py` 10ec530a stamped 14:37 (1b47362); 6 jobs (25097008-25097013, all COMPLETED by 17:56); read 17:59 (ca3f230). Phase B: code commit bd0a75c, stamped 17:28 before any phase B job (276050b): trainer `src/plan_trainer.py` d090a2dc (HEAD's e28f9873 plus SPECTRA_PLAN_WREG, default off), tests `tests/test_wreg.py` b24941c5 (58 passed on the cluster), plant `scripts/_tmp_s3dec_wreg_plant.py` c5d254d6, reader `s3dec_wreg_b_read.py` 8349ba45, driver `s3dec_wreg_b.sh` d07fa94c; 31 jobs (25100235-25100265, all COMPLETED by 21:04); read 21:05 IST; output `scratch_audit/s3dec_wreg_b_read_out.txt`) — **On the planted reward, the learner is held by capacity or optimisation, not by reward noise, and the weighted-regression update does not help it. Without noise the same runs end only 0.02-0.03 closer to the planted plan (residual line BOTH, blending line CAPACITY-BOUND). The weighted-regression update with four steps per batch ends 1.35× (residual) and 1.36× (blending) the current learner's distance: WREG-WORSE on both lines. With one step per batch it is level or worse, and a three-times-smaller learning rate is level (0.95 on both lines).** Planted-reward diagnostics of the optimiser, never results.
+
+**Question.** §475 found that the plan learner captures 64-76 % of a planted room at full length, short of the 75 % set in advance on some seeds. The 3 Dec scan of the learning core (§3 there) asked two things in order. Step 0: is the learner held by the reward's noise or by its own capacity? Then its rank-1 candidate: does a weighted-regression update with a trust region, which reuses each batch of rewards for several steps, capture more of the room?
+
+**Method (registered).**
+- **The benchmark** is §473-§479's planted reward: the real policy, trainer and decoders on six catalog networks' real states, with reward r = −S Σ c_g (log w_g − log w*_g)² plus Gaussian noise at the measured SD. 24,000 instances × 8 plans = 192,000 reward evaluations; seeds 42-44.
+- **Measure.** d/d0, the mean plan's distance to the planted plan over the untrained agent's, on the averaged weights at the end, at the budgets the agent trains on (FLOPs 0.40-0.80, "in range"). FLOPs 0.45 and 0.20 are beside. The share of the room captured is 1 − (d/d0)².
+- **Phase A (capacity; no new code).** §479's plant script (909fcd64) on `_exit_stage` (trainer 878dc847) with `--noise 0`, the two bundles of record (residual: averaged weights and cosine decay; blending: the same with the head flags). Call per line: NOISE-BOUND if d/d0 ≤ 0.30 on all three seeds; CAPACITY-BOUND if the mean is above 0.50; BOTH otherwise.
+- **Phase B (the update).** SPECTRA_PLAN_WREG=kind:E:eps_w:eps_kl, default off, the trainer byte-identical with it unset. Per instance, the 8 plans' rewards set weights in place of the advantages:
+  - kind vmpo keeps the top half and weights them by softmax(A/η), with η solved per instance so that the weights' KL from uniform is eps_w (MPO's E-step);
+  - kind top1 puts weight 1 on the best plan.
+  The loss is minus the weighted log-density of the plans. Each update takes E steps on the same batch, stopping early once the mean per-dimension KL from the update's start passes eps_kl. Arms on both lines, seeds 42-44:
+  - primary vmpo:4:0.5:0.02;
+  - beside vmpo:1:0.5:0.02, top1:1:0:0, and the bundle at learning rates 1e-4 and 1e-3 (the default is 3e-4; the rate was never swept at full length).
+- **Gate.** A flag-off run on `_wreg_stage` had to reproduce §475's residual seed 42 within 1e-9 before any arm was read: **REPRO-EXACT** (averaged and last weights).
+
+**The calls (registered).**
+- Phase A, per line: residual **BOTH** (noise-free 0.482 / 0.474 / 0.480, mean 0.478); blending **CAPACITY-BOUND** (0.609 / 0.499 / 0.554, mean 0.554).
+- Phase B, per line, the primary arm paired by seed against §475's bundle at equal evaluations: WREG-BETTER if the mean ratio of d/d0 ≤ 0.90 and every seed < 1.00; WREG-WORSE if the mean ≥ 1.10; WREG-TIE otherwise. **Residual WREG-WORSE (1.351); blending WREG-WORSE (1.363).**
+
+**Phase A: noise-free against the measured noise (§475), d/d0 in range, averaged weights.**
+
+| line | seed 42 | seed 43 | seed 44 | mean | share of the room (from the mean) | call |
+|---|---|---|---|---|---|---|
+| residual, noise 0 | 0.482 | 0.474 | 0.480 | 0.478 | 77 % | BOTH |
+| residual, measured noise (§475) | 0.504 | 0.533 | 0.490 | 0.509 | 74 % | |
+| blending, noise 0 | 0.609 | 0.499 | 0.554 | 0.554 | 69 % | CAPACITY-BOUND |
+| blending, measured noise (§475) | 0.597 | 0.595 | 0.532 | 0.575 | 67 % | |
+
+**Phase B: ratio of d/d0 in range to §475's bundle, paired by seed (below 1.00 is closer), averaged weights.**
+
+| line | arm | seed 42 | seed 43 | seed 44 | mean | at 0.45 (mean) | at 0.20 (mean) | own d/d0 in range (mean) | rule applied, beside |
+|---|---|---|---|---|---|---|---|---|---|
+| residual | **vmpo, 4 steps (primary)** | 1.425 | 1.203 | 1.424 | **1.351** | 1.286 | 1.201 | 0.686 | **WORSE (call)** |
+| residual | vmpo, 1 step | 1.113 | 1.004 | 1.231 | 1.116 | 1.021 | 0.981 | 0.567 | WORSE |
+| residual | best plan only, 1 step | 1.155 | 1.038 | 1.195 | 1.130 | 1.135 | 0.964 | 0.574 | WORSE |
+| residual | bundle at lr 1e-4 | 0.897 | 0.957 | 0.992 | 0.949 | 0.986 | 0.940 | 0.483 | TIE |
+| residual | bundle at lr 1e-3 | 1.104 | 1.150 | 1.253 | 1.169 | 1.061 | 1.049 | 0.595 | WORSE |
+| blending | **vmpo, 4 steps (primary)** | 1.098 | 1.088 | 1.904 | **1.363** | 1.423 | 1.270 | 0.772 | **WORSE (call)** |
+| blending | vmpo, 1 step | 0.982 | 0.951 | 1.082 | 1.005 | 0.907 | 0.897 | 0.576 | TIE |
+| blending | best plan only, 1 step | 0.908 | 0.975 | 1.094 | 0.992 | 0.933 | 0.937 | 0.568 | TIE |
+| blending | bundle at lr 1e-4 | 0.955 | 0.926 | 0.971 | 0.951 | 0.940 | 0.896 | 0.546 | TIE |
+| blending | bundle at lr 1e-3 | 1.041 | 1.093 | 1.138 | 1.090 | 1.189 | 0.918 | 0.625 | TIE |
+
+The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
+
+**Reported beside.**
+- **Reusing a batch hurts here.** Four steps per batch end further away than one step on both lines (1.35 against 1.12 residual; 1.36 against 1.01 blending). The scan's first "behind practice" point, that each reward is used for one step and then discarded, does not turn into a gain on this benchmark. A likely reason [H]: more steps on the same 8 plans fit that batch's draws and their noise.
+- **The step size is near its best.** A three-times-smaller learning rate is closer on every seed on both lines (mean 0.95 on each), short of the 0.90 bar; a three-times-larger one is further away on every seed (1.17 and 1.09).
+- **At FLOPs 0.20,** below the budgets these runs train on, the noise-free residual line ends at 0.842, 1.100 and 1.269, further from the planted plan than at the start on two seeds, as §475 found with noise. §479 showed that training on budgets near 0.20 fixes this.
+- **Run time.** The four-step arms took 1.6-3.5 h per job against 0.6-1.2 h for the one-step arms and 0.5-1.0 h for the learning-rate rows.
+- **Not run.** Step 0's information-ceiling fit (fit the plant's own model to the first N evaluations and compare its optimum with the learner's) was in the scan but not in this row.
+
+**Not supported by this section:**
+- anything about the real reward or TEST accuracy: a planted reward tests the optimiser only;
+- "the learner cannot be improved": only the update rule and the learning rate were tested. The scan's second candidate, a learned additive critic as a control variate, reduces the variance of the plan draws as well as the reward noise, and phase A does not bound it;
+- "weighted regression never helps": on a benchmark whose noise SD equals the untrained signal SD, several steps per batch fit noise; with exact or less noisy rewards the ranking may differ.
+
+**Next.** As registered, WREG-WORSE closes the update on the learner's account: the flag stays default off and joins no retrain bundle. The learner captures about three quarters of a known room, and the per-network room on the real reward is TEST 5k +0.20 (§488). A better learner would capture more of a small room and cannot make room, so science ranks further learner work (the critic, network hygiene) below the studies that change the action space or the measurement. The draft carries it in §5.7.
+
+Next §495.
