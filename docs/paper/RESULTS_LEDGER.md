@@ -14819,4 +14819,113 @@ Beside, pooled: per-net minus the family rule pooled over both datasets, val +0.
 
 **Next.** A confirmation of the frozen depth agent and the block-type rule on more held-out networks with removable blocks, registered as its own row before any cell. The 125-step probe gate follows only if those networks show losses a gate would have to avoid.
 
-Next §490.
+## 490. (WBLK: queue row WBLK, registered 3 Dec 08:16 IST (commit 51e85e1) before any WBLK script was on the cluster, under Ido's standing GO and his 1 Dec word; no new code (tree_v44, SPECTRA_DEPTH_BLOCKS); plan `s3dec_wblk_plan.py` 5da5b464, table `s3dec_wblk_plan.tsv` 37d6eb9f, submit `s3dec_wblk_submit.py` 4b26fff6, reader `s3dec_wblk_read.py` 81fe1389, stamped before any cell finished; gate PASS by hand 3 Dec 08:28 IST (smokes 25080524, 25080525; L's replay EQUAL to DEPTH's 24788384 to 4 decimals); 72 cells 25080524-25080622, all COMPLETED by 09:48 IST with no preemption; read by science after COMBO's reader was stamped (9af80b6); output `scratch_audit/s3dec_wblk_read_out.txt`) — **On the five CIFAR-100 networks with BasicBlocks, does a per-network choice of which blocks to remove beat one block order fixed for all? No: NO-ROOM, val −0.012 [−0.290, +0.410] (TEST 5k +0.037 [−0.408, +0.587], 10k +0.012; 9 groups). But the order itself matters a great deal. Removing the shallowest blocks first beats the lesion order DEPTH used by TEST 5k +1.029 [+0.393, +1.720] (val +0.569 [+0.092, +1.101], 10k +0.799), +1.620 [+0.727, +2.623] at FLOPs 0.20 (beside). Removing the deepest first is −6.678 [−8.576, −4.887]; spreading over stages is −1.200.** PRELIM.
+
+**Question.** DEPTH removed blocks in one order, by lesion score (§484). Which blocks to remove, not how many, was the one depth decision not yet measured. Is there room for a per-network choice of order above one order fixed for all?
+
+**Method (registered).**
+- **Cells.** DEPTH's share-0.50 groups on ResNet-20 width 4, 8, 12 and ResNet-56 width 4, 8: FLOPs 0.20 on four, 0.45 on five, 9 groups. Each cell is rarF's recorded cell re-run on tree_v44, changed only in the tree, the job name, the nice, the seed, SPECTRA_EVAL_SAVE_WIDTHS and SPECTRA_DEPTH_BLOCKS. The threshold rule narrows the rest to the same FLOPs. Seeds 47 and 48; G2 recovery.
+- **Orders.** Each order fills share 0.50's allowance by depth_prune's greedy fill.
+  - L: by lesion score, DEPTH's own set, replayed.
+  - D: deepest first.
+  - S: shallowest first.
+  - P: spread over stages.
+- **Decision (on val).** Per group, the per-network choice (per seed, the best order on the other seed's val) minus the block-type order (the order with the best mean val on the other networks at the same budget). ROOM if at least +0.30 with the low end above 0.
+
+**The decision. NO-ROOM.**
+
+| quantity (9 groups) | val [95 %] | TEST 5k [95 %] | 10k |
+|---|---|---|---|
+| **per-network choice − block-type order (the decision)** | **−0.012 [−0.290, +0.410]** | +0.037 [−0.408, +0.587] | +0.012 |
+| S (shallowest first) − L | +0.569 [+0.092, +1.101] | +1.029 [+0.393, +1.720] | +0.799 |
+| S − L, FLOPs 0.20 (4 groups) | +0.918 [+0.185, +1.665] | +1.620 [+0.727, +2.623] | +1.269 |
+| S − L, FLOPs 0.45 (5 groups) | +0.290 [−0.140, +0.932] | +0.556 [+0.014, +1.300] | +0.423 |
+| D (deepest first) − L | −6.990 [−8.820, −5.219] | −6.678 [−8.576, −4.887] | −6.834 |
+| P (spread) − L | −1.716 [−2.939, −0.490] | −1.200 [−2.384, +0.011] | −1.458 |
+| L − the rule alone (DEPTH's cells) | +1.879 [+0.447, +3.631] | +1.516 [−0.001, +3.324] | +1.697 |
+
+Per group, TEST 5k two-seed means (val in brackets), the rule alone and the orders at share 0.50:
+
+| network | FLOPs | rule alone | L | S | D | P |
+|---|---|---|---|---|---|---|
+| ResNet-20 ×12 | 0.20 | 52.35 (52.38) | 50.50 (50.95) | 53.60 (53.01) | 47.84 (47.89) | 52.85 (52.71) |
+| ResNet-20 ×8 | 0.20 | 43.85 (43.73) | 44.28 (44.84) | 45.47 (45.32) | 40.96 (40.50) | 44.63 (45.02) |
+| ResNet-56 ×4 | 0.20 | 30.03 (30.08) | 37.54 (37.86) | 39.37 (39.10) | 26.37 (26.41) | 33.27 (33.78) |
+| ResNet-56 ×8 | 0.20 | 55.30 (54.36) | 56.83 (56.45) | 57.19 (56.34) | 46.88 (46.22) | 55.28 (54.79) |
+| ResNet-20 ×12 | 0.45 | 61.57 (60.62) | 60.90 (60.88) | 61.33 (60.62) | 56.30 (56.28) | 59.66 (58.87) |
+| ResNet-20 ×4 | 0.45 | 35.44 (36.09) | 38.54 (38.71) | 38.32 (38.75) | 31.76 (31.81) | 34.95 (33.92) |
+| ResNet-20 ×8 | 0.45 | 53.69 (52.76) | 54.33 (54.79) | 54.85 (54.68) | 48.56 (48.43) | 53.70 (53.29) |
+| ResNet-56 ×4 | 0.45 | 45.37 (46.27) | 47.79 (48.09) | 49.80 (49.66) | 38.80 (38.64) | 46.80 (46.22) |
+| ResNet-56 ×8 | 0.45 | 64.38 (63.66) | 64.91 (64.29) | 64.95 (64.50) | 58.05 (57.77) | 63.68 (62.82) |
+
+**Reported beside.**
+- **Checks [V].** All 72 cells read; none dead, none flagged; every removed set equals the plan's. L's seed-47 replay equals DEPTH's cell to 4 decimals.
+- **S against the rule alone.** S is above the rule alone on 8 of 9 groups (from the table above, two-seed means, no interval). The mean is about +2.5 TEST (+2.4 val), and about +1.3 without ResNet-56 ×4.
+  - The one exception is ResNet-20 ×12 at 0.45, at −0.24.
+  - On ResNet-20 ×12 at 0.20, where L lost 1.85, S gains 1.25.
+- **The block-type order is S on 8 of 9 groups** (L on ResNet-56 ×4 at 0.45, where S's per-seed picks win anyway).
+
+**Reading.**
+- **By the rule set before the read, NO-ROOM.** Which blocks to remove leaves no room for a per-network choice above one order fixed for all: a learner has nothing to add here.
+- **A rule finding instead.** On these networks, removing the shallowest identity blocks first, then narrowing with the threshold rule, beats the lesion order by about a point. It is above the rule alone on 8 of 9 groups.
+- **Why [H].** The lesion score measures each block's damage before recovery. After recovery, early blocks prove the most expendable, and the deepest ones the least. This agrees with the literature's finding that the best depth-width mix differs from what pre-recovery scores suggest (`docs/paper/lit/LIT_DEPTH_VS_WIDTH_1DEC.md`).
+
+**Scope.** Five CIFAR-100 networks with BasicBlocks (T1's four held-out ones and ResNet-20 ×4), share 0.50, two seeds, G2 recovery. MobileNetV2 was not screened.
+
+**Not supported by this section:**
+- "shallowest first is best in general": five networks of two families, one dataset;
+- "a learned block choice cannot help": the four orders are the only ones measured;
+- any claim about the sealed networks.
+
+## 491. (COMBO: queue row COMBO, registered 3 Dec 09:20 IST (commit 56d3e31) before any WBLK cell was read, Ido's GO in chat (combine the gains that are real but under the bar); zero GPU; reader `s3dec_combo_read.py` 9440865a, stamped before WBLK was read (commit 9af80b6); run 3 Dec after WBLK's read; output `scratch_audit/s3dec_combo_read_out.txt`) — **Do the small per-network gains add up? No. Over every measured option at once (rarF, the four agent-free plans, depth shares 0.25 and 0.50, and the block orders) on DEPTH's 10 CIFAR-100 networks (19 groups), a per-network choice minus a combined family rule is val −0.113 [−0.245, +0.079] (TEST 5k +0.004 [−0.199, +0.263], 10k −0.054): NO-ROOM. But the combined family rule beats the strongest single rule (rarF): val +1.112 [+0.386, +2.047], TEST 5k +1.071 [+0.320, +2.013], 10k +1.091: RULE-WIN. On T1's six call-set networks among them, TEST 5k +1.437 [+0.332, +2.815] (beside). All of it is depth: with the width rules alone, the family rule is rarF on every group.** PRELIM.
+
+**Question.** §488 found per-network rooms that are real but under +0.30 on each decision, and Ido asked whether they combine. Measured before any agent: does a per-network choice over all options beat a combined family rule, and does that rule beat the strongest single rule?
+
+**Method (registered).**
+- **Options per group.** Seeds 47 and 48, as changes against each cell's own origin:
+  - rarF (DEPTH's r47 / r48);
+  - sensF, uniF, scF and sthF (ROOM-S's CIFAR-100 cells, STEP0's row checks);
+  - d25 and d50 by lesion (DEPTH; WBLK's L stands for d50 where it exists);
+  - D, S and P (WBLK).
+- **Groups.** The networks that hold rarF at both seeds: DEPTH's 10, 19 groups. DenseNet-40 and the VGG-BNs hold rarF at seed 47 only.
+- **Per-network choice.** Per seed, the best option on the other seed's val.
+- **Combined family rule.** The option with the best mean val over the other networks of the same family at the same budget, among the options measured on all of them; over all other networks for the one peerless family (PreAct-ResNet).
+- **Decisions (on val; 95 % bootstrap over groups).** D1 ROOM if the per-network choice minus the family rule is at least +0.30 with the low end above 0. D2 RULE-WIN if the family rule minus rarF is.
+
+**The decisions. D1 NO-ROOM; D2 RULE-WIN.**
+
+| quantity | groups | val [95 %] | TEST 5k [95 %] | 10k |
+|---|---|---|---|---|
+| **per-network choice − combined family rule (D1)** | 19 | **−0.113 [−0.245, +0.079]** | +0.004 [−0.199, +0.263] | −0.054 |
+| **combined family rule − rarF (D2)** | 19 | **+1.112 [+0.386, +2.047]** | +1.071 [+0.320, +2.013] | +1.091 |
+| per-network choice − rarF | 19 | +0.999 [+0.211, +2.103] | +1.075 [+0.219, +2.202] | +1.037 |
+| family rule − rarF, T1's call-set networks (beside) | 12 | +1.542 [+0.512, +2.835] | +1.437 [+0.332, +2.815] | +1.489 |
+| family rule − rarF, FLOPs 0.20 (beside) | 9 | +1.331 [+0.177, +3.017] | +1.363 [+0.180, +2.991] | +1.347 |
+| family rule − rarF, FLOPs 0.45 (beside) | 10 | +0.914 [+0.194, +1.696] | +0.807 [−0.010, +1.826] | +0.861 |
+| family rule keyed by block type − rarF (beside) | 19 | +1.077 [+0.347, +2.204] | +1.099 [+0.336, +2.267] | +1.088 |
+
+**Reported beside.**
+- **Do the sub-rooms add?** With the width rules only, the per-network choice minus the family rule is val −0.051, and the family rule is rarF on every group. With the depth options only, it is val −0.076, and the family rule minus rarF is the full +1.112. The sum of the sub-rooms (−0.127) is close to the combined room (−0.113): none of them has room.
+- **The width rules.** With rarF among them, the four agent-free plans add nothing on these networks. §488's +0.20 was against a family rule built without rarF, the recalibrated threshold rule.
+- **What the family rule picks.**
+  - The rule alone on every MobileNetV2 and on PreAct-ResNet-20.
+  - Share 0.50 on every residual group: in order S (shallowest first) on 5 of 9, by lesion on 4. WBLK's block-type order, pooled over all five networks, is S on 8 of 9.
+- **Checks.** 346 cells read, none dropped; every network's origin agrees across sources.
+- **DGATE's registered beside on the block orders.** The order whose cut keeps the most val is −3.591 [−5.659, −1.563] TEST 5k against L (9 groups).
+- **Correction to §489 [V].** The cut's recorded val (`val_walk`) is 0.8-2.2 % on every residual group, chance level on CIFAR-100: the walk reads the cut before batch-norm recalibration. §489's gate on it was therefore tested on a signal with no information on those networks, not on a weak one. A cut read after recalibration (the threshold rule's own measurement) was not tested. §489's calls stand as read, and its finding that the val-oracle's interval crosses zero on six networks is unaffected.
+
+**Reading.**
+- **By the rules set before the read: the gains do not add up for a learner (NO-ROOM).** On every option measured, a rule keyed on the family takes all of a per-network choice's room.
+- **They do make a rule that beats the strongest single rule (RULE-WIN).** On residual networks, remove half the cut as whole blocks, shallowest first; elsewhere, use the threshold rule alone. That rule is +1.07 [+0.32, +2.01] above rarF on 10 networks, +1.44 on T1's held-out ones. It is built here with the leave-one-network-out family rule, on the same networks it is scored on, so it is a candidate to confirm, not yet a rule fixed in advance.
+- **For the agent.** The frozen depth-aware agent already learns from data when to remove blocks (§486, the block-type rule's choice on 11 of 12 groups). Given this block order, it would carry the gain to unseen networks. It would match the rule, not beat it.
+
+**Scope.** DEPTH's 10 CIFAR-100 networks, 19 groups, two seeds, the options already measured; zero GPU.
+
+**Not supported by this section:**
+- "a frozen agent beats the strongest rule": no agent was read here;
+- "the combined rule transfers": it is fitted leave-one-out on these networks, and a confirmation on networks it never saw is the next step;
+- any claim about the sealed networks.
+
+**Next.** A confirmation, registered first, on more held-out networks with removable blocks, of two things: the depth rule fixed now (share 0.50, shallowest first, on networks with identity residual blocks; the rule alone elsewhere), and the frozen depth agent given the same order, both against rarF.
+
+Next §492.
