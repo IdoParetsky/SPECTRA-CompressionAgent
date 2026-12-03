@@ -21,7 +21,9 @@ Flags (read here; ``enabled`` is all ``alloc_walk`` asks when they are unset):
 * ``SPECTRA_DEPTH_SHARE=<s>``, a float in [0, 1); unset or 0 is off. With F0 the origin's FLOPs and T the walk's
   FLOPs target, D = F0 (1 - T) is to be removed. Blocks go in increasing score order while the FLOPs they remove stay
   at or under s D; a block that would overshoot is skipped and the next one is tried.
-* ``SPECTRA_DEPTH_SCORE=lesion``: the score (the only kind for now).
+* ``SPECTRA_DEPTH_SCORE=lesion``: the score that orders the blocks under the share. ``shallow`` (DCONF, 3 Dec 2026,
+  queue row DCONF; ledger §490) orders them by position instead, shallowest first (WBLK's S order); the lesion scores
+  are still computed and recorded, so the record and the log lines are those of a lesion run but for the order taken.
 * ``SPECTRA_DEPTH_BLOCKS=<JSON list of block names>``: remove exactly these blocks, with no score and no share (a
   replay, or a later agent's choice). Refused together with ``SPECTRA_DEPTH_SHARE``.
 
@@ -57,7 +59,7 @@ from torch import nn
 import src.group_sensitivity as group_sensitivity
 import src.utils as utils
 
-SCORES = ("lesion",)
+SCORES = ("lesion", "shallow")
 
 
 # ------------------------------------------------------------------ flags
@@ -96,7 +98,8 @@ def listed():
 
 
 def score_kind() -> str:
-    """``SPECTRA_DEPTH_SCORE`` (lesion): how ``SPECTRA_DEPTH_SHARE`` ranks the removable blocks."""
+    """``SPECTRA_DEPTH_SCORE`` (lesion): how ``SPECTRA_DEPTH_SHARE`` ranks the removable blocks; ``shallow`` takes them
+    in the network's order, shallowest first, and still records each block's lesion score."""
     name = os.environ.get("SPECTRA_DEPTH_SCORE", "").strip().lower() or "lesion"
     if name not in SCORES:
         raise ValueError(f"SPECTRA_DEPTH_SCORE={name!r}: expected one of {SCORES}")
@@ -347,7 +350,8 @@ def apply(env, walk_target, budget="flops") -> dict:
                                                                 device)
                 scores, base = lesion_scores(model, list(known), batches)
                 del batches
-                picked = pick_blocks(blocks, scores, allowance)
+                order = scores if kind == "lesion" else {block["name"]: float(i) for i, block in enumerate(blocks)}
+                picked = pick_blocks(blocks, order, allowance)
         else:
             bad = [name for name in names if name not in known]
             if bad:

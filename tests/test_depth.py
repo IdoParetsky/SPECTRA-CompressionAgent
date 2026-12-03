@@ -565,6 +565,35 @@ def test_apply_removes_within_the_share_keeps_the_envs_origin_and_puts_the_rng_b
     assert [line.split()[4] for line in per_block] == order                # one line per block, least important first
 
 
+def test_the_shallow_score_takes_blocks_in_the_networks_order_and_still_records_the_lesion_scores():
+    origin = _net("thin_r56")
+    data = torch.utils.data.TensorDataset(*[torch.cat(part) for part in zip(*_batches(n=4))])
+    shuffled = torch.utils.data.DataLoader(data, batch_size=8, shuffle=True)
+    records = {}
+    for kind in ("lesion", "shallow"):
+        with _cell({"SPECTRA_DEPTH_SHARE": "0.25", "SPECTRA_SENS_BN_RECAL": "2", "SPECTRA_DEPTH_SCORE": kind}) as (_mp, lines, _r):
+            env = _env(origin, seed=5, loader=shuffled)
+            env.original_flops = None
+            rng = _rng()
+            records[kind] = depth_prune.apply(env, TARGET)
+            assert _rng() == rng                                           # every generator is where it was
+            if kind == "shallow":
+                reduced = env.current_model
+    lesion, shallow = records["lesion"], records["shallow"]
+    names = [b["name"] for b in shallow["removable"]]
+    assert shallow["score"] == "shallow" and shallow["allowance"] == lesion["allowance"]
+    assert [b["score"] for b in shallow["removable"]] == [b["score"] for b in lesion["removable"]]   # the same lesion scores
+    flops = {b["name"]: b["flops"] for b in shallow["removable"]}
+    taken, removed = [], 0.0                                               # the greedy fill in the network's order
+    for n in names:
+        if removed + flops[n] <= shallow["allowance"] * (1.0 + 1e-9):
+            taken.append(n)
+            removed += flops[n]
+    assert shallow["blocks"] == taken and taken[0] == names[0]           # the shallowest block goes first
+    assert shallow["removed"] == pytest.approx(removed) and shallow["blocks"] != lesion["blocks"]
+    assert all(isinstance(reduced.get_submodule(n), nn.Identity) for n in taken)
+
+
 def test_apply_leaves_a_network_without_removable_blocks_as_it_is():
     origin = _net("vgg16_bn")
     with _cell({"SPECTRA_DEPTH_SHARE": "0.5"}) as (_mp, lines, _records):
