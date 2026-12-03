@@ -14769,4 +14769,54 @@ Beside, pooled: per-net minus the family rule pooled over both datasets, val +0.
 
 **Next, as set before the computation.** NO-ROOM in every slice: no GPU screen or agent train on the four-plan action. The agent program's next step, if any, is a room screen on an action a family rule cannot follow, registered as its own row; science brings that choice and the paper's line to Gilad on 10 Dec.
 
-Next §489.
+## 489. (DGATE: queue row DGATE, registered 3 Dec 09:29 IST (commit 5408c94) before any computation, Ido's GO in chat (condition the ideas whose mean clears +0.30 but whose interval crosses zero, with no family or block-type key); zero GPU; reader `s3dec_dgate_read.py` 48bbd262 (§486's reader 25525031 extended by the implementer, reviewed by science, stamped in the row before it ran, commit 33fa023), run 3 Dec 09:35 IST on the login node; output `scratch_audit/s3dec_dgate_read_out.txt`) — **Can a gate on a measurement taken before recovery keep depth's gains and avoid its losses, with no family or block-type key? Not with the cut-time val. Given each share's val change at the cut against the rule alone's (dcut), §486's agent makes the same choice on all 12 held-out groups: G2 − the rule alone is TEST 5k +0.845 [−0.420, +2.604] (val +1.121, 10k +0.983), call D1 LEVEL; G2 − the block-type rule −0.044 [−0.132, +0.000], call D2 LEVEL. A gate on dcut alone, its margin fitted on the training contexts, is worse than the block-type rule: −0.468 [−0.949, −0.058] (beside, no call). Even a per-network choice made with hindsight on val is +1.043 [−0.023, +2.687] above the rule alone on these 6 networks: the interval crosses zero because one or two networks hold the gain, not because of the losses, so no gate can clear it here; more held-out networks can.** PRELIM.
+
+**Question.** Depth's agent is +0.85 above the rule on average with an interval across zero (§486); its losses are networks where removing blocks hurts. Its 14 inputs were measured, but none compared the depth plan's damage with the width-only plan's. Every cell records `val_walk`, its val accuracy after the cut and before recovery, which an unseen network supplies in seconds. Does that comparison let a policy keep the gains and avoid the losses?
+
+**Method (registered).**
+- **Data.** Training: DEPTH-AG's stage 0, 52 contexts of T1's training networks (the rule alone, shares 0.25 and 0.50, seed 47). Evaluation: DEPTH's cells on T1's 6 held-out networks with removable blocks, 12 groups, seeds 47-48, as in §486.
+- **Signal.** dcut_s = val_walk(share s) − val_walk(the rule alone), in points, from the seed-47 cells. All 52 training contexts and 12 groups had it.
+- **Policies, fitted on the training contexts' val only.**
+  - G2: §486's agent and recipe with dcut_0.25 and dcut_0.50 added to its inputs (16).
+  - G1: the share with the largest dcut_s − m, where m is fitted from a grid of nine margins.
+  - G0: the same gate with m = 0.
+- **Calls.** §449's thresholds; TEST 5k over the 12 groups; 95 % bootstrap over the 6 networks.
+
+**The calls. D1 LEVEL, D2 LEVEL.**
+
+| comparison (TEST 5k, 12 groups) | [95 % CI] | val | 10k |
+|---|---|---|---|
+| **G2 − the rule alone (D1)** | **+0.845 [−0.420, +2.604]** | +1.121 | +0.983 |
+| **G2 − the block-type rule (D2)** | **−0.044 [−0.132, +0.000]** | −0.052 | −0.048 |
+| §486's agent, recomputed − the rule alone | +0.845 [−0.420, +2.604] | +1.121 | +0.983 |
+| G1 (cut gate) − the rule alone (beside) | +0.421 [−0.973, +2.094] | +0.499 | +0.460 |
+| G1 − the block-type rule (beside) | −0.468 [−0.949, −0.058] | −0.674 | −0.571 |
+| G0 (margin 0) − the rule alone (beside) | +0.353 [−0.865, +1.815] | +0.396 | +0.375 |
+| the block-type rule − the rule alone | +0.889 [−0.420, +2.604] | +1.173 | +1.031 |
+| val-oracle − the rule alone (a ceiling, in-sample) | +1.043 [−0.023, +2.687] | +1.293 | +1.168 |
+
+**Reported beside.**
+- **Reproduction [V].** §486's reader inside this one gives §486's calls to the third decimal (+0.845, −0.044).
+- **G2 adds nothing.** Its three seeds choose as §486's agent on all 12 held-out groups. On the training contexts each seed takes the rule alone on 24, share 0.25 on 8 and share 0.50 on 20.
+- **The cut-time signal is weak where depth matters.**
+  - At FLOPs 0.20, the cut val changes are within ±0.7 points on every held-out group.
+  - At 0.45 they reach −8.7 to +3.4 on MobileNetV2, the networks the block-type rule already leaves alone.
+  - On the training contexts, the margin that maximises the val reward is the most permissive one (−5): take depth even when its cut is up to 5 points worse. Before recovery, the cut says little about which plan recovers better [H]; this agrees with the cut read's weak ranking of plans (τ +0.199, §461).
+- **The cons** (groups more than 0.30 below the rule alone, of 12): §486's agent 2, G2 2, the block-type rule 2, G1 5, G0 4, share 0.50 everywhere 6.
+- **Why the interval crosses zero.** Even the val-oracle's low end is −0.023 on these 6 networks. ResNet-56 ×4 holds most of the gain (+7.64 at FLOPs 0.20, §484). The remaining losses (ResNet-20 ×12 at 0.20) cost the agent about 0.2 against the oracle (+0.845 against +1.043). Conditioning can recover at most that; the interval needs more networks with removable blocks.
+- **Correction to §484 [V].** The claim that both seeds removed the same blocks in every group holds on 18 of 19 groups. On ResNet-56 ×4 at FLOPs 0.20, seed 48 (24890393) removed layer1.6 where seed 47 removed layer2.3: the lesion scores depend on the calibration batches. Found by WBLK's reader test on 3 Dec; no number of §484 or §486 changes.
+
+**Reading.**
+- **By the rule set before the read, D1 LEVEL.** The cut-time val does not separate depth's good and bad cases at the deep budget, so it is not the conditioning signal. The registered next candidate was the 125-step probe (§461).
+- **But conditioning cannot clear this interval.** Even perfect per-network selection with hindsight leaves its low end below zero on these 6 networks. Any further depth step should first add held-out networks with removable blocks, so that the frozen agent's +0.85 is read on more than one or two networks that carry it.
+
+**Scope.** T1's 6 held-out CIFAR-100 networks with removable blocks; depth shares 0.25 and 0.50 by lesion; the cut-time val as the only new signal; zero GPU.
+
+**Not supported by this section:**
+- "a gate on measurements cannot help depth": only the cut-time val was tried; the 125-step probe was not;
+- "the depth-aware agent is ahead of the rule": D1 is LEVEL;
+- any claim about the sealed networks.
+
+**Next.** A confirmation of the frozen depth agent and the block-type rule on more held-out networks with removable blocks, registered as its own row before any cell. The 125-step probe gate follows only if those networks show losses a gate would have to avoid.
+
+Next §490.
