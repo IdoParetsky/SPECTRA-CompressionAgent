@@ -27,7 +27,7 @@ This section summarises what changed between 27 November and the morning of 4 De
 | FLOPs 0.25 (4×) | −1.74 | −1.67 | −1.70 | DEPTH-BEHIND |
 | FLOPs 0.125 (8×) | −1.70 | −1.44 | −1.57 | DEPTH-BEHIND |
 
-- ResNet-110 (16 channels) leans negative: −0.15 at FLOPs 0.48 (3 of 5 seeds) and −0.38 at 0.40 (4 of 5, every seed negative); its last cells finish about 09:15.
+- ResNet-110 (16 channels), five seeds each: LEVEL at FLOPs 0.48 (−0.07; val +0.03, 10k −0.02) and DEPTH-BEHIND at 0.40 (−0.37; val −0.35, 10k −0.36). Pooled over all 25 pairs, −0.86, with 3 pairs positive: on the literature's standard-width networks, removing blocks never wins.
 - A likely reason, not tested: in a thin network every further channel removed costs a lot, so dropping a block is the cheaper cut; with 16 channels, narrowing is cheap. The depth rule therefore needs a width condition or a per-network choice. This is the first decision we have found on which networks of the same block type want different things.
 
 **3. Depth plans are faster on a GPU** [§493]. At the same FLOPs, the depth rule's networks run 1.27× [1.19, 1.34] faster at batch 256 and 1.33× [1.29, 1.36] at batch 1 than the strongest rule's (RTX 4090, fp32, eager PyTorch, 22 groups of 11 networks). Width-only cuts gave the small ResNets almost no speed (0.98–1.11× their unpruned networks), as Section 6 found for DepGraph's released ResNet-56.
