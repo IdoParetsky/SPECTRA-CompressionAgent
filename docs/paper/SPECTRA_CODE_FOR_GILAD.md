@@ -8,7 +8,7 @@ Compiled on 4 December 2026 from the repository's code, its git history and the 
 - "§N" is section N of the results ledger, `docs/paper/RESULTS_LEDGER.md`. Accuracy changes are in points of top-1 accuracy on the TEST half of the test set (5,000 images, "TEST 5k"), with the validation half ("val") and the full 10,000-image test set ("10k") beside them where the ledger gives them; brackets are 95 % bootstrap intervals. Every number is preliminary.
 - **[inference]** marks the compiler's reading, not a measurement. Everything else is read from the code, from `git`, or from the document cited.
 - Codenames are decoded at first use and kept in parentheses, so that the ledger and the queue (`docs/SITTING_GPU_QUEUE.md`) can be searched for them; `docs/GLOSSARY_CHRONOLOGICAL.md` decodes every one.
-- The results themselves are in `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_23NOV.md` and its companion results history. This document cites results only where they explain a change to the code.
+- The results themselves are in `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_4DEC.md` and its companion results history. This document cites results only where they explain a change to the code.
 
 ## Contents
 

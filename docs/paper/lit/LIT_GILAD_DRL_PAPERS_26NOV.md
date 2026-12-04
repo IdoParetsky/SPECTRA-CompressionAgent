@@ -12,7 +12,7 @@ Compiled 26 Nov 2026 (IST) by the spectra-literature subagent for the science si
 
 **Labels.**
 - [V full] full text read this session (partial reads say which parts); [V abs] abstract read at the source or through a bibliographic API that returns the publisher's abstract; [V meta] title, venue, authors and pages only.
-- [R] from our repo: the overview (`docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_23NOV.md`, by section and evidence tag E), a ledger heading (§N), a queue row, or an earlier scan.
+- [R] from our repo: the overview (`docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_4DEC.md`, by section and evidence tag E), a ledger heading (§N), a queue row, or an earlier scan.
 - [H] my interpretation. [U] unverified (the reason is given). [c] my arithmetic.
 
 **Conventions.** Accuracy differences are in points. In-house numbers are TEST 5k, with val and 10k beside them where the ledger heading or the overview gives them. No outside number is a SPECTRA result, and none is a "beat".
@@ -683,7 +683,7 @@ They are ranked by the room they could open above the strongest rule, not by how
 - S48. Drori et al. AlphaD3M: machine learning pipeline synthesis. ICML 2018 AutoML workshop. https://arxiv.org/abs/2111.02508
 
 **In-house [R].**
-- `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_23NOV.md`: §2, §5.1–5.11, §6.2–6.6, §7.1–7.6, §8.1–8.8; evidence tags E1–E62 as cited there.
+- `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_4DEC.md`: §2, §5.1–5.11, §6.2–6.6, §7.1–7.6, §8.1–8.8; evidence tags E1–E62 as cited there.
 - `docs/paper/RESULTS_LEDGER.md`, headings only: §441 (MENU), §442 (ENV), §443 (PICK), §445 (T2), §448 (RAR), §449 (AGT-RAR), §450 (P6–P8), §452 (SIM-SELECT), §453 (P9), §454 (PRED-REC), §460 (C3-SPLIT), §461 (TRACE), §465 (SHORT-ROOM), §467 (SHORT-LEARN), §469 (AMC-C2), §471 (STEP0).
 - `docs/SITTING_GPU_QUEUE.md`: the NAPJ and LADDER rows, title lines only.
 - Earlier scans: `LIT_AGENT_UP_24NOV.md` (§1, §8), `LIT_AGENT_VS_RULE_22NOV.md` (§1), `LIT_DRL_PRUNING_FIELD_26NOV.md` (§1, §5), `LIT_SHORT_RECOVERY_23NOV.md` (Q5), `LIT_ALTERNATIVES_21NOV.md` (§11).

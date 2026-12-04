@@ -23,7 +23,7 @@ Translator's readings, approved: in item 1 the penalty is read as a penalty for 
 
 ## What follows (Claude Code, 23 Nov)
 
-- The overview document (item 4) is drafted first: `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_23NOV.md`, reviewed by Claude Code before Ido sends it.
+- The overview document (item 4) is drafted first: `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_4DEC.md`, reviewed by Claude Code before Ido sends it.
 - A study of the four documents and the older NAPv2 code maps each idea to the agent (state features, reward or value estimate, plan selection), with cost, risk and the cheapest deciding test: `docs/paper/lit/GILAD_NAP2V2_DIGEST_23NOV.md`.
 - The agent-improvement plan then covers the reward's fidelity to the post-recovery result (where NAP2-style early-signal prediction plugs in), the equilibrium reward of item 1, backtracking (item 2) and richer state features, each registered in `docs/SITTING_GPU_QUEUE.md` before any run and judged against the threshold rule.
 - The sealed read stays held, so that it judges the improved agent.

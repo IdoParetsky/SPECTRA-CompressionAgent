@@ -9,7 +9,7 @@ Compiled 26 Nov 2026 (IST) by the spectra-literature subagent for the science si
 - 42 full texts converted with `pdftotext -layout` and read in the parts named in §6. A value is quoted only where its row or sentence reads cleanly; scrambled two-column tables are named in §5.
 - Pages: PMLR (the Beta policy), mlanthology (the Kool et al. 2019 workshop paper; OpenReview refused the page reader), the ICLR Blog Track (PPO details), JMLR (Greensmith et al.), ICLR 2025 proceedings (WE-CA). Records: Crossref (Williams 1992), OpenAlex (CNH).
 - 11 web searches, all generic topic queries (§5).
-- In-house facts: ledger `## NNN.` headings only (`docs/paper/RESULTS_LEDGER.md`), `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_23NOV.md` §5–§8 and its evidence index (E-numbers), and the code at the lines named.
+- In-house facts: ledger `## NNN.` headings only (`docs/paper/RESULTS_LEDGER.md`), `docs/paper/SPECTRA_OVERVIEW_FOR_GILAD_4DEC.md` §5–§8 and its evidence index (E-numbers), and the code at the lines named.
 
 **Labels.**
 - [V] read at the source this session: [V full: section] or [V abs] (abstract or record).
