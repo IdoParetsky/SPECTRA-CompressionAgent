@@ -19,7 +19,7 @@ This section summarises what changed between 27 November and the morning of 4 De
 **2. The gain is a thin-network effect** [§492 and this morning's study].
 - On the 12 unseen networks, the largest gains are on the thinnest ResNets: 4–5 channels in the first stage, +2.8 to +4.0. The wider networks are below the strongest rule: 12, 14 and 16 channels at −0.72, −0.21 and −0.42.
 - The agent's own 18 residual training networks show the same split (one seed each, share 0.50 minus the strongest rule). Thin networks (4–10 channels) gain +2.97 at FLOPs 0.20 and +0.78 at 0.45, positive on 7 of 7 at both budgets. Standard-width networks (16 channels) lose: −1.14 and −0.21, positive on 3 of 10 at each.
-- At Table 1's published FLOPs points, the study registered this morning (queue row DLIT) re-ran Table 1's own cells with half the cut taken as blocks: same seeds 42–46, same 100-epoch recovery, same GPU type. Today's code reproduces Table 1's recorded cells to the last digit. On DepGraph's ResNet-56 (16 channels), depth is behind Table 1's FLOPs rule at all three points, five seeds each:
+- At Table 1's published FLOPs points, the study registered this morning (queue row DLIT, ledger §495) re-ran Table 1's own cells with half the cut taken as blocks: same seeds 42–46, same 100-epoch recovery, same GPU type. Today's code reproduces Table 1's recorded cells to the last digit. On DepGraph's ResNet-56 (16 channels), depth is behind Table 1's FLOPs rule at all three points, five seeds each:
 
 | Point | Depth minus Table 1's rule (TEST 5k) | val | 10k | Registered call |
 |---|---|---|---|---|

@@ -15084,4 +15084,44 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** As registered, WREG-WORSE closes the update on the learner's account: the flag stays default off and joins no retrain bundle. The learner captures about three quarters of a known room, and the per-network room on the real reward is TEST 5k +0.20 (§488). A better learner would capture more of a small room and cannot make room, so science ranks further learner work (the critic, network hygiene) below the studies that change the action space or the measurement. The draft carries it in §5.7.
 
-Next §495.
+---
+
+## 495. (DLIT: queue row DLIT, registered 4 Dec 07:25 IST (commit 574738e) before any DLIT code, script or job, under Ido's word that morning and his standing GO; code stamped 07:26 (61aab72: submit `s4dec_dlit_submit.py` d17f5bea); reader `s4dec_dlit_read.py` ad457bc0 stamped 07:29 (ff34262) before any cell was read; smoke 25120351 read by hand, gate PASS 07:29; 26 cells 25120352-25120379 released 07:29, their afterany dependency on the smoke then cleared; all 27 COMPLETED by 08:58 IST; read 08:58 (086b400); output `scratch_audit/s4dec_dlit_read_out.txt`) — **At Table 1's published FLOPs points on standard-width residual networks, taking half of the FLOPs cut as whole blocks loses to Table 1's own rule. DepGraph's ResNet-56 CIFAR-10: DEPTH-BEHIND at all three points, TEST 5k −0.43 (val −0.36, 10k −0.40) at FLOPs 0.39, −1.74 (−1.67, −1.70) at 0.25 and −1.70 (−1.44, −1.57) at 0.125. ResNet-110 CIFAR-10: LEVEL at 0.48 (−0.07; +0.03, −0.02) and DEPTH-BEHIND at 0.40 (−0.37; −0.35, −0.36). REPRO-EXACT: today's code reproduces Table 1's recorded cells to the digit.** PRELIM.
+
+**Question.** §492 confirmed the depth rule above the strongest width rule on 12 networks never used, most of them thin ResNets. Does removing whole blocks also help at the literature's own operating points, which are standard-width networks, under Table 1's recipe?
+
+**Method (registered).**
+- **Cells.** Table 1's own prior cells (§408: the floored FLOPs sensitivity rule, the G2 recovery of 100 epochs, deterministic, RTX 4090), each re-run from its logged env on `tree_v47` with SPECTRA_DEPTH_SHARE=0.50 and SPECTRA_DEPTH_SCORE=shallow: half of the FLOPs cut as whole residual blocks, shallowest first, the same rule narrowing the rest. Changed also only in the tree, job name, nice, SPECTRA_EVAL_SAVE_WIDTHS=1 and the derived keys.
+- **Points.** Table 1's five FLOPs points on residual networks: DepGraph's ResNet-56 at FLOPs 0.39 (2.57×), 0.25 (4×) and 0.125 (8×); ResNet-110 at 0.48 and 0.40. Seeds 42-46: 25 cells. VGG-16 has no residual blocks (the depth rule is Table 1's rule there); the params points were not run.
+- **Reproduction (2 cells).** The recorded prior cells ResNet-56 FLOPs 0.39 seed 42 (23388063) and ResNet-110 FLOPs 0.48 seed 42 (23388273), re-run on `tree_v47` without the depth keys.
+- **Comparator.** §408's recorded prior cells, paired by seed; valid only if both reproduction cells are exact.
+
+**The calls (registered; Table 1's bar).** Per point, depth arm minus Table 1's prior, TEST 5k paired by seed: DEPTH-AHEAD if the mean is at least +0.30 with at least 4 of 5 seeds positive; DEPTH-BEHIND if at most −0.30 with at least 4 of 5 negative; LEVEL otherwise. **REPRO-EXACT** (ResNet-56: TEST 0.931800 and val 0.928600 against the same recorded; ResNet-110: 0.936400 and 0.937800, the same).
+
+| Point | Depth − prior, TEST 5k (seeds 42 / 43 / 44 / 45 / 46) | val | 10k | honest | Call | Depth / prior / agent / even cut, final TEST 5k (mean ± SD) | FLOPs kept, depth / prior | Params kept, depth / prior |
+|---|---|---|---|---|---|---|---|---|
+| DepGraph ResNet-56, FLOPs 0.39 (2.57×) | **−0.43** (−0.64 / +0.54 / −0.64 / −0.44 / −0.98) | −0.36 | −0.40 | −0.39 | **DEPTH-BEHIND** | 92.80 ± 0.43 / 93.24 ± 0.24 / 93.38 ± 0.23 / 92.70 ± 0.21 | 0.390 / 0.390 | 0.512 / 0.461 |
+| DepGraph ResNet-56, FLOPs 0.25 (4×) | **−1.74** (−2.04 / −1.80 / −1.50 / −2.10 / −1.24) | −1.67 | −1.70 | −1.72 | **DEPTH-BEHIND** | 91.05 ± 0.39 / 92.78 ± 0.18 / 92.92 ± 0.15 / 91.90 ± 0.32 | 0.249 / 0.250 | 0.357 / 0.300 |
+| DepGraph ResNet-56, FLOPs 0.125 (8×) | **−1.70** (−1.84 / −1.48 / −1.54 / −1.82 / −1.82) | −1.44 | −1.57 | −1.58 | **DEPTH-BEHIND** | 89.02 ± 0.26 / 90.72 ± 0.29 / 90.64 ± 0.38 / 88.84 ± 0.39 | 0.125 / 0.124 | 0.190 / 0.110 |
+| ResNet-110, FLOPs 0.48 | −0.07 (+0.40 / −0.22 / −0.62 / −0.22 / +0.32) | +0.03 | −0.02 | −0.07 | LEVEL | 93.88 ± 0.19 / 93.94 ± 0.24 / 93.91 ± 0.39 / 93.93 ± 0.21 | 0.480 / 0.479 | 0.601 / 0.571 |
+| ResNet-110, FLOPs 0.40 | **−0.37** (−0.12 / −0.06 / −0.40 / −0.92 / −0.36) | −0.35 | −0.36 | −0.42 | **DEPTH-BEHIND** | 93.42 ± 0.17 / 93.79 ± 0.18 / 93.80 ± 0.21 / 93.65 ± 0.17 | 0.400 / 0.400 | 0.585 / 0.488 |
+
+"Agent" is Table 1's frozen FLOPs agent (T4-F) and "even cut" its uniform_F, both §408's recorded cells.
+
+**Reported beside.**
+- **Pooled over the 25 pairs:** −0.86, 3 pairs positive.
+- **At 4× the depth arm is below the even cut** (91.05 against 91.90).
+- **The cuts land on target** (FLOPs within 0.001), and removing blocks keeps more parameters at equal FLOPs at every point (0.512 against 0.461 at 2.57×; 0.190 against 0.110 at 8×), because the shallow blocks hold many FLOPs and few parameters. At equal parameters the comparison would be harsher for depth [inference].
+- **The width pattern this fits.** §492's per-network results already split by width: the thinnest unseen ResNets gained most (+2.8 to +4.0), the 12-, 14- and 16-channel ones were below rarF (−0.72, −0.21, −0.42). The same split holds on the depth agent's 18 residual training networks read in §492's output (one seed each, share 0.50 minus rarF, TEST 5k; a reading beside, no call): thin networks (4-10 channels in the first stage) +2.97 at FLOPs 0.20 and +0.78 at 0.45, positive on 7 of 7 at both; standard 16-channel networks −1.14 and −0.21, positive on 3 of 10 at each; the one 12-channel network −3.70 and −0.30. DepGraph's ResNet-56 and ResNet-110 have the standard 16-32-64 channels.
+- **Literature** (`docs/paper/lit/LIT_DEPTH_WIDTH_DEPENDENCE_4DEC.md`): no pruning paper reports a dependence of the block-removal gain on base width, and none runs block removal against a strong width rule under one recipe at equal FLOPs on these networks; the nearest analogue trains thin and shallow ResNets from scratch (one study, one seed) and matches the direction only.
+- **Cell time.** The depth cells took about 12 min (ResNet-56) against 26.5 min for the recorded prior cell, the shorter network fine-tuning faster.
+
+**Not supported by this section:**
+- the depth rule as confirmed in §492 at these points: here the width part is Table 1's floored FLOPs rule, not rarF;
+- thin networks at published points (the literature benchmarks none);
+- the params points, other recipes or datasets;
+- any speed claim at these points (not timed).
+
+**Next.** The draft carries it beside Table 1 (§5.1) and in §5.8: depth is a result for thin residual networks. A width condition for the depth rule, or a per-network choice of when to remove blocks, is the open decision; its room screen would be registered separately. As set on 4 Dec, the next stage moves the agent to filter-level information and decisions (the overview's Section 0, item 8).
+
+Next §496.

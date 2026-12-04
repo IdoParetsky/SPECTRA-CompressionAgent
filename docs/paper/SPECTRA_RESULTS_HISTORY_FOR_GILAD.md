@@ -34,7 +34,7 @@
 9. **But** the gain has three limits:
    - the agent equals the rule (−0.03, §492): it learned a rule rather than beating one;
    - the gain is a thin-network effect;
-   - at Table 1's standard-width literature points, depth is behind the rule at four of five (queue row DLIT, "depth at the literature points", 4 Dec, not yet ledgered).
+   - at Table 1's standard-width literature points, depth is behind the rule at four of five (§495, 4 Dec).
 10. **Where we stand.** One frozen agent per budget type, level with the best rule fixed in advance wherever read, at minutes per network (§419), and above the strongest rule only where it learned a rule: depth on thin residual networks.
 
 ## Contents
@@ -398,7 +398,7 @@ The final agent's retrain (C2-RT: rarF's measurement, the upgraded learner, a re
 | DCONF | DAG-S − DRULE | −0.026 [−0.153, +0.106] | −0.023 | −0.025 | RULE-SELECTION | §492 |
 | DRUN: GPU speed at equal FLOPs (RTX 4090, fp32, eager PyTorch, 22 groups of 11 small CIFAR networks) | depth's speed-up over the original ÷ rarF's | 1.267× [1.192, 1.339] at batch 256; 1.327× [1.290, 1.364] at batch 1 | | | FASTER, FASTER | §493 |
 | WREG: the learner on a planted reward (diagnostic) | noise-free runs; a weighted-regression update | 0.02 to 0.03 closer without noise; weighted regression ends 1.35× and 1.36× further | | | BOTH (residual line), CAPACITY-BOUND (blending line); WREG-WORSE; closed | §494 |
-| DLIT (4 Dec): depth at Table 1's own cells | depth − Table 1's rule, 5 seeds | −0.43, −1.74, −1.70 on DepGraph's ResNet-56; −0.07, −0.37 on ResNet-110 (Section 5.3) | | | DEPTH-BEHIND ×4, LEVEL ×1 | queue row DLIT, not ledgered |
+| DLIT (4 Dec): depth at Table 1's own cells | depth − Table 1's rule, 5 seeds | −0.43, −1.74, −1.70 on DepGraph's ResNet-56; −0.07, −0.37 on ResNet-110 (Section 5.3) | | | DEPTH-BEHIND ×4, LEVEL ×1 | §495 |
 
 **Where the depth gain sits.**
 - **By budget** (§492): +1.77 [+0.50, +3.24] at FLOPs 0.20; +0.27 at 0.45, with an interval that crosses zero.
@@ -407,7 +407,7 @@ The final agent's retrain (C2-RT: rarF's measurement, the upgraded learner, a re
   - below: ResNet-20 ×12 C10 −0.72, ResNet-32 C100 (16 channels) −0.42, ResNet-56 ×14 C100 −0.21.
 - **Families resampled too** (§492): DRULE +1.020 [−0.084, +1.839], LEVEL by the thresholds; DAG-S +0.994 [+0.014, +1.800].
 - **Scope** (§492): every held-out network is a new width or depth of a training family.
-- **On the agent's 18 residual training networks** (one seed each; overview Section 0, not ledgered):
+- **On the agent's 18 residual training networks** (one seed each; read beside in §495, no call):
   - thin (4 to 10 channels): +2.97 at FLOPs 0.20 and +0.78 at 0.45, positive on 7 of 7;
   - standard width (16 channels): −1.14 and −0.21, positive on 3 of 10.
 - **At Table 1's 16-channel points**: depth is behind at four of five (DLIT).
@@ -507,7 +507,7 @@ flowchart LR
 Final TEST 5k accuracy (%), mean ± SD over seeds 42 to 46; one cut and G2 for every arm.
 - **Agent**: T6-fs at params points, T4-F at FLOPs points.
 - **Prior**: the cost-aware rule at params points, the floored FLOPs rule at FLOPs points.
-- **Last column**: the depth rule minus the prior (queue row DLIT, not ledgered). VGG-16 has no residual blocks, so there the depth rule is the prior. The depth share is defined on FLOPs, so it did not run at params points.
+- **Last column**: the depth rule minus the prior (§495). VGG-16 has no residual blocks, so there the depth rule is the prior. The depth share is defined on FLOPs, so it did not run at params points.
 
 PRELIM.
 
@@ -568,7 +568,7 @@ PRELIM.
 | ResNet-50, ImageNet (76.12) | FLOPs 0.48 (2.08×) | AF (1) | −0.88 (−52.0, −44.5) | −0.79 (−52.0, −39.6) | CHIP +0.00 (−48.7, n/p) | §427, §430 |
 | | FLOPs 0.56 (1.79×) | AF (1) | −0.40 (−44.0, −34.5) | −0.24 (−44.0, −27.2) | CHIP +0.15 (−44.8, n/p) | §428, §430 |
 
-### 5.3 The 4 December depth rows (queue row DLIT; read 4 Dec 08:58 IST; not yet ledgered; PRELIM)
+### 5.3 The 4 December depth rows (§495; read 4 Dec 08:58 IST; PRELIM)
 
 **What ran.** Table 1's own prior cells (§408), re-run with half of the FLOPs cut taken as whole residual blocks, shallowest first; the same rule narrows the rest. Everything else is unchanged: seeds 42 to 46, the 100-epoch recovery, the GPU type.
 
@@ -656,8 +656,8 @@ Published rows are for orientation, never a contest. Nothing here claims to beat
 
 As the records state them, with no new recommendation.
 
-1. **DLIT is read but not ledgered.** Its queue row (4 Dec 08:58 IST) says the ledger section follows.
-2. **Depth needs a width condition.** Thin residual networks gain (§492); standard-width ones lose, at Table 1's points (DLIT) and on the agent's training networks (overview Section 0, not ledgered).
+1. **DLIT is ledgered** as §495 (read 4 Dec 08:58 IST).
+2. **Depth needs a width condition.** Thin residual networks gain (§492); standard-width ones lose, at Table 1's points and on the agent's training networks (§495).
    - The overview's Section 0 names the next room screens: a width-conditioned rule, or a per-network choice from measurements taken during pruning (the accuracy after each block removal, with batch-norm statistics re-estimated).
    - Neither is registered.
 3. **How to state the contribution** (overview Section 0). The two candidates:
@@ -670,7 +670,7 @@ As the records state them, with no new recommendation.
    - After §481 its agent arm stays the final agent of record (Ido's decision, D7-3).
    - The row records no sealed cell as submitted.
 7. **The T1 study's params side (t1p) has no ledger section.** T2's params folds never started.
-8. **Not ledgered:** STAGED, P4, UNTRAINED, DLIT, and the training-network width split.
+8. **Not ledgered:** STAGED, P4 and UNTRAINED (DLIT and the training-network width split are in §495).
 9. **The paper.** Every table is PRELIM. The paper skeleton still lists the final five-seed Table 2 (§405, §406, §413, §416), the Pareto panels and the coverage map.
 10. **The direction from the 4 December meeting** (overview Section 0, item 8). Restore the filter-level ("trees") view next to today's layer-level ("forest") view:
     - statistics at the network, layer and filter levels at once;

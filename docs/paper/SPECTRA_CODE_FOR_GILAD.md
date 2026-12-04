@@ -370,7 +370,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | DRUN | GPU speed at equal FLOPs | Depth against width | Depth plans run 1.27× faster at batch 256 and 1.33× at batch 1 (§493) | Reported |
 | TWO-B | A FLOPs budget and a parameter budget at once, agent and rule tilted alike; `tree_v45` | Ido's two-knob idea | −0.145 [−0.434, +0.225] (val −0.107, 10k −0.126), level (§487) | Tool kept |
 | DGATE | Gate depth on the val change measured right after the cut | Avoid depth's losses | Worse than the block-type rule (−0.468, reported) (§489) | Rejected |
-| DLIT | Half the cut as blocks at Table 1's published points | Does depth help at the literature points? | Behind at all three points on DepGraph's ResNet-56: −0.43 (val −0.36, 10k −0.40), −1.74 (−1.67, −1.70), −1.70 (−1.44, −1.57). ResNet-110: level at FLOPs 0.48 (−0.07), behind at 0.40 (−0.37) (queue row DLIT, 4 Dec; not yet a ledger section) | A thin-network effect |
+| DLIT | Half the cut as blocks at Table 1's published points | Does depth help at the literature points? | Behind at all three points on DepGraph's ResNet-56: −0.43 (val −0.36, 10k −0.40), −1.74 (−1.67, −1.70), −1.70 (−1.44, −1.57). ResNet-110: level at FLOPs 0.48 (−0.07), behind at 0.40 (−0.37) (queue row DLIT, 4 Dec; §495) | A thin-network effect |
 
 ---
 
@@ -394,7 +394,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Blending four rules | Adopted (17 Nov) | §441 |
 | The recalibrated measurement, for the rule and for the agent | Adopted (22–24 Nov) | §448, §463 |
 | The validation fallback, as a labelled variant | Adopted (19 Oct) | §409 |
-| Removing half the cut as whole blocks, shallowest first, on identity-residual networks | Adopted (3 Dec), thin networks only | §490, §492, queue row DLIT |
+| Removing half the cut as whole blocks, shallowest first, on identity-residual networks | Adopted (3 Dec), thin networks only | §490, §492, §495 |
 | Walk agents with per-step rewards (v1 to v10) | Rejected | §76, §248, §331 |
 | A ranking criterion, or a factored rate-and-ranking head, as the agent's action | Rejected | §95, §97, §102, §107, §137 |
 | A learned filter scorer, and a second agent for filter selection (S3) | Rejected (3–6 Oct) | §191, §192, §219 |
@@ -411,7 +411,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Gating depth on the val change right after the cut | Rejected | §489 |
 | Filter-level information and decisions (the 4 December direction) | Open | no ledger section yet |
 | A wider menu (LAMP, global magnitude) with network-level features | Open | §442 |
-| A width condition for depth (thin against standard width) | Open | §492, queue row DLIT |
+| A width condition for depth (thin against standard width) | Open | §492, §495 |
 | A NEON-style accuracy-tolerance agent that chooses how far to prune | Open | §423, §467, §468 |
 | Iterative (multi-shot) cuts with short recoveries between them | Open | §411; the walk era |
 | The sealed once-only read of the final agent | Registered, held | queue row SEALED |
