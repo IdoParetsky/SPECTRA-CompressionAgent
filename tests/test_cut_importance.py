@@ -129,7 +129,7 @@ def test_the_reader_normalises_the_mode_and_an_unknown_one_raises(monkeypatch):
                       ("Random", "random"), ("l1", "l1")):
         monkeypatch.setenv(FLAG, raw)
         assert fortify.cut_importance() == want
-    for raw in ("shuffled", "l3", "taylor"):          # unknown names, and taylor (needs a bound data batch)
+    for raw in ("shuffled", "l3"):                    # unknown names (taylor and measured are data criteria since FSEL)
         monkeypatch.setenv(FLAG, raw)
         with pytest.raises(ValueError):
             fortify.cut_importance()

@@ -819,31 +819,69 @@ def cut_rank() -> str:
     walk's widths and picks the surviving channels at random. Any name :func:`src.pruning.strict_importance_mode`
     does not accept raises ValueError. It is applied only at the eval walk's ``env.step``
     (``alloc_walk.cut_ranking``); the sensitivity probes, the plan agent and the training environment pass their
-    own rankings and never read it.
+    own rankings and never read it. ``measured`` stays refused here, as every unknown name is: nothing on this path
+    binds its scores (``SPECTRA_CUT_IMPORTANCE=measured`` does).
     """
     raw = os.environ.get("SPECTRA_CUT_RANK", "").strip()
-    return pruning.strict_importance_mode(raw) if raw else ""
+    mode = pruning.strict_importance_mode(raw) if raw else ""
+    if mode == "measured":
+        raise ValueError(f"SPECTRA_CUT_RANK={raw!r}: measured needs scores bound from calibration batches, which this "
+                         f"flag never binds; set SPECTRA_CUT_IMPORTANCE=measured instead")
+    return mode
 
 
 def cut_importance() -> Optional[str]:
     """
     ``SPECTRA_CUT_IMPORTANCE`` (default unset = off; queue row FILT): the channel ranking every cut made while an
     evaluation cuts a network takes in place of L1 -- ``l2``, ``fpgm``, ``bn_scale``, ``random`` (``svd`` also works;
-    ``l1`` is the unset behaviour, named). Returns None when unset or empty, else the canonical mode of
-    :func:`src.pruning.strict_importance_mode` (an unknown name raises ValueError; so does ``taylor``, which needs
-    scores bound from a data batch that these cuts never bind). With None every call site is exactly as before: same
-    arguments, same outputs, no log line. Applied at ``alloc_walk.cut_to`` (the plan's one-shot cuts and the probes
-    that use it), ``alloc_walk._group_magnitudes`` (the magnitude kinds' scores) and ``NetworkEnv.step`` (the walk's
-    cut, over the action's own ranking). It wins over ``SPECTRA_CUT_RANK``. The sensitivity probes in
-    ``group_sensitivity``, the plan agent's ``MaskedCut`` and the dry-run size previews keep their own rankings.
+    ``l1`` is the unset behaviour, named), and the two data criteria ``taylor`` and ``measured``
+    (``pruning.DATA_MODES``). Returns None when unset or empty, else the canonical mode of
+    :func:`src.pruning.strict_importance_mode` (an unknown name raises ValueError). With None every call site is
+    exactly as before: same arguments, same outputs, no log line. Applied at ``alloc_walk.cut_to`` (the plan's
+    one-shot cuts and the probes that use it), ``alloc_walk._group_magnitudes`` (the magnitude kinds' scores) and
+    ``NetworkEnv.step`` (the walk's cut, over the action's own ranking). It wins over ``SPECTRA_CUT_RANK``. The
+    sensitivity probes in ``group_sensitivity``, the plan agent's ``MaskedCut`` and the dry-run size previews keep
+    their own rankings.
+
+    The data criteria score channels on calibration TRAIN batches, never on val or test: ``taylor`` by the first-order
+    Taylor score over :func:`cut_calib_batches` batches, ``measured`` by the loss rise when the channel alone is
+    removed from its group, over :func:`cut_measured_batches` batches (one forward per channel and batch).
+    ``NetworkEnv.step`` scores the model it is about to cut on its own train loader. ``alloc_walk.cut_to`` scores the
+    model it copies once, keeps the scores by module name and needs the batches bound
+    (``alloc_walk.bind_cut_calibration``, which ``alloc_walk._state`` calls where it draws the plan's calibration
+    batches); with none bound a cut is refused (ValueError), never ranked by L1 instead.
     """
     raw = os.environ.get("SPECTRA_CUT_IMPORTANCE", "").strip().lower()
     if not raw:
         return None
-    mode = pruning.strict_importance_mode(raw)
-    if mode == "taylor":
-        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={raw!r}: taylor needs a bound data batch; not supported here")
-    return mode
+    return pruning.strict_importance_mode(raw)
+
+
+def _cut_batches(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return int(default)
+    try:
+        count = int(raw)
+    except ValueError:
+        raise ValueError(f"{name}={raw!r}: expected an integer of at least 1") from None
+    if count < 1:
+        raise ValueError(f"{name}={raw!r}: expected an integer of at least 1")
+    return count
+
+
+def cut_calib_batches() -> int:
+    """``SPECTRA_CUT_CALIB_BATCHES`` (4, ``group_sensitivity.CALIB_BATCHES``): the calibration train batches that
+    ``SPECTRA_CUT_IMPORTANCE=taylor`` accumulates its scores over, one forward and backward each. Read only under that
+    mode. ``alloc_walk.cut_to`` takes the first that many of the batches bound to it and refuses a count above them."""
+    return _cut_batches("SPECTRA_CUT_CALIB_BATCHES", 4)
+
+
+def cut_measured_batches() -> int:
+    """``SPECTRA_CUT_MEASURED_BATCHES`` (2): the calibration train batches ``SPECTRA_CUT_IMPORTANCE=measured`` reads
+    each channel's loss rise on. The cost is one forward per channel and batch, so it has its own key, apart from
+    :func:`cut_calib_batches`. Read only under that mode."""
+    return _cut_batches("SPECTRA_CUT_MEASURED_BATCHES", 2)
 
 
 _CUT_IMPORTANCE_ANNOUNCED = None
@@ -852,14 +890,19 @@ _CUT_IMPORTANCE_ANNOUNCED = None
 def announce_cut_importance(log=print) -> Optional[str]:
     """
     ``cut_importance()``, and the first time a mode is in force in this process one line to ``log``:
-    ``[eval] cut importance: <mode> (SPECTRA_CUT_IMPORTANCE)``. Nothing is logged when the flag is unset. Called by
+    ``[eval] cut importance: <mode> (SPECTRA_CUT_IMPORTANCE)``, followed under a data criterion by its batch count,
+    ``, <n> calibration train batches (SPECTRA_CUT_CALIB_BATCHES)`` for ``taylor`` and
+    ``(SPECTRA_CUT_MEASURED_BATCHES)`` for ``measured``. Nothing is logged when the flag is unset. Called by
     ``alloc_walk._state`` (before the plan's first cut) and ``NetworkEnv.step`` (before the walk's cut).
     """
     global _CUT_IMPORTANCE_ANNOUNCED
     mode = cut_importance()
     if mode is not None and mode != _CUT_IMPORTANCE_ANNOUNCED:
+        counts = {"taylor": (cut_calib_batches, "SPECTRA_CUT_CALIB_BATCHES"),
+                  "measured": (cut_measured_batches, "SPECTRA_CUT_MEASURED_BATCHES")}.get(mode)
+        tail = f", {counts[0]()} calibration train batches ({counts[1]})" if counts else ""
         _CUT_IMPORTANCE_ANNOUNCED = mode
-        log(f"[eval] cut importance: {mode} (SPECTRA_CUT_IMPORTANCE)")
+        log(f"[eval] cut importance: {mode} (SPECTRA_CUT_IMPORTANCE){tail}")
     return mode
 
 

@@ -942,6 +942,33 @@ class NetworkEnv:
             return "A-LSQ"
         return "B" if self.conf.train_compressed_layer_only else "A"
 
+    def _bind_cut_scores(self, mode, layer, step_index):
+        """
+        ``SPECTRA_CUT_IMPORTANCE=taylor | measured`` (``fortify.cut_importance``; never called otherwise): score the
+        cut ``step`` is about to make of ``layer``'s group and bind the scores to the model being cut.
+
+        The scores are taken on the next train batches of ``self.train_loader`` (never val or test), on
+        ``self.current_model`` as it stands: ``fortify.cut_calib_batches`` batches for ``taylor`` (the first-order
+        scores of ``pruning.bind_taylor_scores``, every layer), ``fortify.cut_measured_batches`` for ``measured`` (the
+        loss rise per channel of ``layer``'s group only, one forward per channel and batch). They are made strictly
+        positive, so the cut lands on the width the size preview (an L1 dry run) promised, and bound by module name,
+        so the backup copy ``prune_current_model`` restores after a failed structural edit reads them too. One line
+        says what was scored and how long it took. A loader that cannot give the batches asked for is refused.
+        """
+        import src.group_sensitivity as group_sensitivity
+        count = fortify.cut_calib_batches() if mode == "taylor" else fortify.cut_measured_batches()
+        key = "SPECTRA_CUT_CALIB_BATCHES" if mode == "taylor" else "SPECTRA_CUT_MEASURED_BATCHES"
+        if self.train_loader is None:
+            raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode} scores channels on train batches and this environment "
+                             f"has no train loader; the cut is refused rather than ranked by L1")
+        batches = group_sensitivity.calibration_batches(self.train_loader, count, self.conf.device)
+        if len(batches) < count:
+            raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: {key}={count} but the train loader gave "
+                             f"{len(batches)} batches")
+        scores = pruning.data_scores(self.current_model, mode, batches, layers=[layer], log=utils.print_flush,
+                                     source=f"walk step {step_index}, row {self.row_idx - 1}")
+        pruning.bind_scores_by_name(self.current_model, mode, scores)
+
     def step(self, compression_rate, is_to_train=True, ranking=None):
         """
         Compress the network, then move to the next state.
@@ -1029,7 +1056,11 @@ class NetworkEnv:
                 # of every cut; prune_current_model binds the BN scales of bn_scale itself.
                 cut_mode = fortify.announce_cut_importance(utils.print_flush)
                 rank_in_force = ranking if cut_mode is None else cut_mode
-                if pruning.normalize_importance_mode(rank_in_force) == "taylor" and rank_in_force:
+                if cut_mode in pruning.DATA_MODES:
+                    # The flag's taylor / measured: scored on train batches, on the model about to be cut,
+                    # right before ranking (the batch counts are the flag's own keys).
+                    self._bind_cut_scores(cut_mode, target_layer, step_index)
+                elif pruning.normalize_importance_mode(rank_in_force) == "taylor" and rank_in_force:
                     # Data-dependent criterion: one forward+backward on a train batch, bound
                     # right before ranking so a resized model never reads stale scores.
                     pruning.bind_taylor_scores(self.current_model, self.train_loader, self.conf.device)
@@ -1040,6 +1071,8 @@ class NetworkEnv:
                 else:
                     model_with_rows = create_new_model_with_new_weights(model_with_rows, compression_rate,
                                                                         self.row_idx - 1)
+                if cut_mode in pruning.DATA_MODES:
+                    pruning.unbind_scores()  # the cut is made: no later ranking reads this step's scores
             prune_outcome = dict(getattr(model_with_rows, "last_prune_outcome", {}) or {})
             # Group-once: later rows owning this group are identity-only for the rest of
             # the pass (fortify.group_once_per_pass; no-op when the switch is off).
@@ -1572,6 +1605,9 @@ def prune_current_model(model_with_rows, compression_rate, row_to_prune_idx,
                 _rebind_model(model_with_rows, backup)
                 layer_to_prune = model_with_rows.all_layers[layer_to_prune_idx]
                 rolled_back_grouped = True
+                # Data scores bound by module name (SPECTRA_CUT_IMPORTANCE taylor / measured) follow the restored
+                # copy; with none in force (every other run) this does nothing.
+                pruning.rebind_named_scores(model_with_rows.model)
             else:
                 coupled = len(group.producers) + len(group.depthwise)
                 if not quiet:

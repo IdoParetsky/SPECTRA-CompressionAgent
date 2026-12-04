@@ -444,19 +444,158 @@ def weights(kind_name, sens, a=0.5, cost=None):
     return {key: (s[key] / mid) ** a for key in keys}
 
 
+# ------------------------------------------------------------------ SPECTRA_CUT_IMPORTANCE=taylor | measured
+# The two data criteria (``pruning.DATA_MODES``; ``fortify.cut_importance``, default unset) need train batches, and
+# ``cut_to`` is called many times on copies of one origin (the bisections of ``plan_targets`` and ``_land``, the cost
+# models' probes). So the batches are bound once (``bind_cut_calibration``), the scores are computed once per origin
+# and kept by module name (``cut_scores``), and each cut of a copy binds them to the layers that copy holds at that
+# moment. With the flag unset, or naming a weight criterion, none of this is read.
+
+_CUT_CALIBRATION = {"batches": None, "token": None}
+_CUT_SCORES = {"key": None, "stats": None, "scores": None, "rows": None, "full": False}
+
+
+def bind_cut_calibration(batches) -> None:
+    """
+    Bind the calibration TRAIN batches (a list of ``(x, y)`` on the model's device, as
+    ``group_sensitivity.calibration_batches`` returns them; never val or test) that ``cut_to`` and the magnitude kinds
+    score channels on under ``SPECTRA_CUT_IMPORTANCE=taylor | measured``. ``_state`` and ``fallback_plan`` call it
+    where they draw a plan's calibration batches, under those two modes only; the batches stay bound (and alive) until
+    the next call. ``None`` unbinds them and drops the scores kept for them. Batches with the same content as the ones
+    bound before (the same draw made again) keep the scores already computed.
+    """
+    if batches is None:
+        _CUT_CALIBRATION.update(batches=None, token=None)
+        _CUT_SCORES.update(key=None, stats=None, scores=None, rows=None, full=False)
+        return
+    batches = list(batches)
+    token = tuple((tuple(x.shape), float(x.detach().double().sum()), float(y.detach().double().sum()))
+                  for x, y in batches)
+    _CUT_CALIBRATION.update(batches=batches, token=token)
+
+
+def cut_calibration():
+    """The batches ``bind_cut_calibration`` bound, or None."""
+    return _CUT_CALIBRATION["batches"]
+
+
+def _cut_data_mode():
+    """``fortify.cut_importance()`` when it names a data criterion (``taylor``, ``measured``), else None."""
+    mode = fortify.cut_importance()
+    return mode if mode in pruning.DATA_MODES else None
+
+
+def _model_stats(model):
+    """
+    ``(structure, stats)``: a cheap content key of ``model``. ``structure`` is the name, shape and dtype of every
+    parameter and buffer; ``stats`` holds, per tensor, its sum and its sum weighted by a ramp from 1 to 2 over its
+    entries (float64, on the CPU), so a changed value and a reordering both show. Two models agree exactly when one
+    is a copy of the other with the same values (``copy.deepcopy``), whatever their ids; an edited, re-trained or
+    resized model does not.
+    """
+    structure, stats = [], []
+    with torch.no_grad():
+        for name, tensor in list(model.named_parameters()) + list(model.named_buffers()):
+            value = tensor.detach()
+            structure.append((name, tuple(value.shape), str(value.dtype)))
+            flat = value.reshape(-1).double()
+            if flat.numel() == 0:
+                continue
+            ramp = torch.linspace(1.0, 2.0, flat.numel(), dtype=torch.float64, device=flat.device)
+            stats.append(flat.sum())
+            stats.append((flat * ramp).sum())
+    return tuple(structure), (torch.stack(stats).cpu() if stats else torch.zeros(0, dtype=torch.float64))
+
+
+def cut_scores(model, plan, mode):
+    """
+    ``{module name: score}`` of the data criterion ``mode`` (``taylor`` or ``measured``) for ``model``, the origin a
+    ``cut_to`` copies, on the first ``fortify.cut_calib_batches()`` (``taylor``) or ``fortify.cut_measured_batches()``
+    (``measured``) of the bound calibration batches (``pruning.data_scores``).
+
+    Computed once per origin and kept: the key is the mode, the batch count, the batches' content and the model's
+    content (``_model_stats``), not its id. So every ``cut_to`` of a bisection reads the same scores, a deep copy of
+    the origin reads them too, and a model whose weights or shapes differ in anything (another network, the same one
+    after a fine-tune or a cut) or other batches get their own; one origin is kept at a time. ``taylor`` scores every
+    layer in one pass. ``measured`` scores the groups of ``plan`` (``[(group, row)]`` of ``model``) and, at a later
+    call, any planned row not measured yet; a row whose group could not be measured is remembered, ranks by L1 and is
+    named in the WARNING of the line ``pruning.data_scores`` prints. One line is printed per computation. With no
+    batches bound, or fewer than the count asked, it raises ValueError: a data criterion is never replaced by L1
+    silently.
+    """
+    batches = _CUT_CALIBRATION["batches"]
+    if not batches:
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode} ranks channels on calibration train batches and none are "
+                         f"bound (alloc_walk.bind_cut_calibration); the cut is refused rather than ranked by L1")
+    count = fortify.cut_calib_batches() if mode == "taylor" else fortify.cut_measured_batches()
+    if len(batches) < count:
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: "
+                         f"{'SPECTRA_CUT_CALIB_BATCHES' if mode == 'taylor' else 'SPECTRA_CUT_MEASURED_BATCHES'}="
+                         f"{count} but only {len(batches)} calibration batches are bound")
+    structure, stats = _model_stats(model)
+    key = (mode, count, _CUT_CALIBRATION["token"][:count], structure)
+    cache = _CUT_SCORES
+    if cache["key"] != key or cache["stats"] is None or not torch.equal(cache["stats"], stats):
+        cache.update(key=key, stats=stats, scores={}, rows={}, full=False)
+    source = f"one-shot cuts of {type(model).__name__}"
+    if mode == "taylor":
+        if not cache["full"]:
+            cache["scores"] = pruning.data_scores(model, mode, batches[:count], log=utils.print_flush, source=source)
+            cache["full"] = True
+        return cache["scores"]
+    missing = [row for _group, row in plan if row not in cache["rows"]]
+    if missing:
+        mwr = ModelWithRows(model)
+        names = {id(module): name for name, module in mwr.model.named_modules()}
+        layers = {row: mwr.all_layers[mwr.row_to_main_layer[row]] for row in missing}
+        todo = [layer for layer in layers.values() if names.get(id(layer)) not in cache["scores"]]
+        if todo:
+            cache["scores"].update(pruning.data_scores(mwr.model, mode, batches[:count], layers=todo,
+                                                       log=utils.print_flush, source=source))
+        for row, layer in layers.items():
+            cache["rows"][row] = names.get(id(layer)) in cache["scores"]
+    return cache["scores"]
+
+
+def _bind_cut_row(mwr, row, mode, scores):
+    """Bind the origin's name-keyed ``scores`` to the layers the copy ``mwr`` holds now, before its cut of ``row``. The
+    row's own layer must then hold a score (unless ``measured`` could not measure its group, which was logged): a
+    missing one would be ranked by L1 without a word, so it raises instead."""
+    pruning.bind_scores_by_name(mwr.model, mode, scores)
+    layer = mwr.all_layers[mwr.row_to_main_layer[row]]
+    unmeasured = mode == "measured" and _CUT_SCORES["rows"].get(row) is False
+    if not unmeasured and not pruning.has_bound_score(layer, mode):
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: no {mode} score is bound for the layer of row {row} "
+                         f"({type(layer).__name__}, {pruning.layer_width(layer)} wide); the cut is refused rather "
+                         f"than ranked by L1")
+
+
 def cut_to(model, plan, keeps, input_shape):
     """A copy of ``model`` with every planned group cut once (L1; ``SPECTRA_CUT_IMPORTANCE`` names another ranking,
-    ``fortify.cut_importance``) to its keep; 1 leaves it alone."""
+    ``fortify.cut_importance``) to its keep; 1 leaves it alone. Under the flag's data criteria (``taylor``,
+    ``measured``) the scores are those of ``model`` itself, computed once and kept by module name (``cut_scores``, on
+    the batches of ``bind_cut_calibration``; ValueError when none are bound), and bound to the copy before each of its
+    cuts."""
     from src.NetworkEnv import prune_current_model
     cut_mode = fortify.cut_importance()
+    data_mode = cut_mode if cut_mode in pruning.DATA_MODES else None
+    scores = None
     mwr = ModelWithRows(copy.deepcopy(model))
-    for _group, row in plan:
-        rate = float(keeps.get(row, 1.0))
-        if rate >= 1.0 - 1e-9:
-            continue
-        mwr = prune_current_model(mwr, rate, row, quiet=True, record=False, input_shape=input_shape,
-                                  importance="l1" if cut_mode is None else cut_mode)
-        mwr = ModelWithRows(mwr.model)
+    try:
+        for _group, row in plan:
+            rate = float(keeps.get(row, 1.0))
+            if rate >= 1.0 - 1e-9:
+                continue
+            if data_mode is not None:
+                if scores is None:  # at the first real cut: a call that cuts nothing scores nothing
+                    scores = cut_scores(model, plan, data_mode)
+                _bind_cut_row(mwr, row, data_mode, scores)
+            mwr = prune_current_model(mwr, rate, row, quiet=True, record=False, input_shape=input_shape,
+                                      importance="l1" if cut_mode is None else cut_mode)
+            mwr = ModelWithRows(mwr.model)
+    finally:
+        if scores is not None:
+            pruning.unbind_scores()
     return mwr.model
 
 
@@ -668,8 +807,15 @@ def _group_magnitudes(group):
     convolution) votes with its filters' L1 norms over its own largest, and the votes are summed; the BN scales and the
     consumers' input slices do not vote. None when the cut has no group score either (a layer that owns only part of
     the group): it then masks the row's own layer and saves nothing. ``SPECTRA_CUT_IMPORTANCE`` (``fortify.cut_importance``,
-    default unset) names another ranking for the same vote; ``bn_scale`` needs the scales bound (``plan_targets``)."""
+    default unset) names another ranking for the same vote; ``bn_scale`` needs the scales bound (``plan_targets``).
+    The data criteria (``taylor``, ``measured``) need their scores bound to the group's own layers, which
+    ``plan_targets`` does from the bound calibration batches (``cut_scores``); unbound, this raises ValueError rather
+    than hand back L1 magnitudes under their name."""
     cut_mode = fortify.cut_importance()
+    if cut_mode in pruning.DATA_MODES and not pruning.scores_bound(cut_mode):
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={cut_mode}: no {cut_mode} scores are bound for the group's layers "
+                         f"(plan_targets binds them from the batches of alloc_walk.bind_cut_calibration); the "
+                         f"magnitudes are refused rather than read off L1")
     importance = pruning.group_importance(group, "l1" if cut_mode is None else cut_mode)
     return None if importance is None else [float(v) for v in importance.detach().cpu().tolist()]
 
@@ -1727,7 +1873,14 @@ def plan_targets(model, batches, input_shape, kind_name, target, a=0.5, keep_flo
                 else plan_agent.ParamModel(model, plan))
         if fortify.cut_importance() == "bn_scale":  # the scores read the BN scales of the model being planned
             pruning.bind_bn_scales(model)
-        curve, half = _magnitude_curves(plan, kind_name, floor, cost.cost, cost.total0)
+        data_mode = _cut_data_mode()  # taylor / measured (default None): the scores of the model being planned
+        if data_mode is not None:
+            pruning.bind_scores_by_name(model, data_mode, cut_scores(model, plan, data_mode))
+        try:
+            curve, half = _magnitude_curves(plan, kind_name, floor, cost.cost, cost.total0)
+        finally:
+            if data_mode is not None:
+                pruning.unbind_scores()
         tau, est, picks = _curve_threshold(curve, floor, cost.total0, target) if curve else (0.0, 1.0, {})
         w = {row: max(picks.get(row, 1.0), floor[row]) for row in rows}
         keeps, frac, widths = _land(model, plan, rows, w, floor, target, size, size0, input_shape, iters, tol)
@@ -2339,6 +2492,8 @@ def fallback_plan(env, target, flops, agent_kw, plan_kw):
             rng_restore(s0)
         batches = group_sensitivity.calibration_batches(env.train_loader, group_sensitivity.CALIB_BATCHES,
                                                         env.conf.device)
+        if _cut_data_mode() is not None:  # taylor / measured: every cut from here scores channels on these batches
+            bind_cut_calibration(batches)
         widths_p, info_p = plan_targets(model, batches, env._input_shape(), name, target, alpha(), min_keep(),
                                         **plan_kw)
         planned[name] = (widths_p, info_p, rng_snapshot(), _modes(model))
@@ -2487,6 +2642,8 @@ def _state(env):
         else:
             batches = group_sensitivity.calibration_batches(
                 env.train_loader, group_sensitivity.CALIB_BATCHES, env.conf.device)
+            if _cut_data_mode() is not None:  # taylor / measured: every cut from here scores channels on these batches
+                bind_cut_calibration(batches)
             widths, info = plan_targets(model, batches, env._input_shape(), kind(), target, alpha(), min_keep(),
                                         **plan_kw)
         if two is not None:  # the kind's plan, landed on the params target as well; info gains "both"

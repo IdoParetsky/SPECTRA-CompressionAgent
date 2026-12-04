@@ -54,6 +54,20 @@ Filter ranking (``SPECTRA_FILTER_IMPORTANCE``, default ``l1``)
             channels survive. The eval allocation walk selects it per cut with ``SPECTRA_CUT_RANK=random``
             (``fortify.cut_rank``, ``alloc_walk.cut_ranking``); nothing else ranks by it unless
             ``SPECTRA_FILTER_IMPORTANCE=random`` is set on purpose.
+    ``taylor`` First-order Taylor score of a filter's weights, ``|Σ w · ∂L/∂w|`` over train batches (Molchanov,
+            Tyree, Karras, Aila, Kautz, ICLR 2017; Molchanov et al., CVPR 2019). Needs scores bound first
+            (``bind_taylor_scores``).
+    ``measured`` The rise of the mean calibration loss when one channel of a coupled group is zeroed where every
+            consumer of the group reads it, nothing else changed and nothing re-trained: the single-channel
+            ablation that Molchanov et al. (ICLR 2017) use as their oracle. One forward per channel and batch
+            (``measured_scores_by_name``). It needs scores bound first and refuses to rank without them.
+
+    The two data criteria (``DATA_MODES``) are ranked by an evaluation's cuts under ``SPECTRA_CUT_IMPORTANCE``
+    (``fortify.cut_importance``, default off): the scores are computed on calibration train batches, kept by module
+    name (``data_scores``) and bound to the copy being cut (``bind_scores_by_name``). They are made strictly
+    positive (``_positive_scores``), because a score of 0 means "this filter is already removed" to every
+    selector here: a cut under either criterion then leaves the widths an L1 cut leaves and differs only in which
+    channels survive.
 
     Poplar / metaheuristic channel search, MLPruner, DAGP, flow-guided pruning, and
     activation spectral-entropy scores are *per-model* solvers (they need a new search or
@@ -62,6 +76,7 @@ Filter ranking (``SPECTRA_FILTER_IMPORTANCE``, default ``l1``)
 
 from typing import Dict, Optional
 import os
+import time
 
 import numpy as np
 import torch
@@ -98,10 +113,15 @@ def normalize_importance_mode(raw) -> str:
         return "taylor"
     if raw == "random":
         return "random"
+    if raw == "measured":
+        return "measured"
     return "l1"
 
 
-IMPORTANCE_MODES = ("l1", "l2", "svd", "fpgm", "bn_scale", "taylor", "random")
+IMPORTANCE_MODES = ("l1", "l2", "svd", "fpgm", "bn_scale", "taylor", "random", "measured")
+# The criteria scored on data. A cut ranks by one of them only after its scores are bound: ``bind_taylor_scores`` for
+# an action's ``taylor``, ``bind_scores_by_name`` for both under ``SPECTRA_CUT_IMPORTANCE``.
+DATA_MODES = ("taylor", "measured")
 
 
 def strict_importance_mode(raw) -> str:
@@ -180,6 +200,407 @@ def _taylor_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor:
     scores = scores.clone()
     scores[dead] = 0
     return scores
+
+
+# ------------------------------------------------------------------ data criteria by module name (SPECTRA_CUT_IMPORTANCE)
+
+_MEASURED_SCORES: Dict[int, torch.Tensor] = {}
+_MEASURED_STATE: Dict[str, bool] = {"bound": False}
+_NAMED_SCORES: Dict[str, object] = {"mode": None, "scores": None}
+
+
+def _positive_scores(raw: torch.Tensor, tie: Optional[torch.Tensor] = None) -> torch.Tensor:
+    """
+    ``raw`` (higher = more important, any sign) as a strictly positive float64 CPU vector in the same order, its
+    largest entry 1.
+
+    ``select_group_survivors`` and ``select_surviving_filters`` read a score of 0 as a filter that is already removed
+    and keep ``rate`` of the *others*, so a data score must stay above 0 on every filter that is alive: a Taylor score
+    is exactly 0 for a filter the loss does not reach (a ReLU that never fires), and a measured loss rise is 0 or
+    negative for a channel whose removal does no harm. Entries above 0 keep their values. The others are spread over a
+    band below every one of them (1e-9 to 2e-9 of the largest entry) in the order of ``raw``, then of ``tie`` (the
+    same channels' L1 scores, so that channels the data cannot tell apart fall back on magnitude), then of the index
+    (the earlier channel survives first). A value that is not finite counts as the most important.
+    """
+    raw = raw.detach().double().cpu().reshape(-1).clone()
+    n = int(raw.numel())
+    if n == 0:
+        return raw
+    finite = torch.isfinite(raw)
+    if not bool(finite.all()):  # above every finite entry; with none finite, all tie and the order is ``tie``'s
+        top = float(raw[finite].max()) if bool(finite.any()) else 0.0
+        raw[~finite] = 2.0 * top if top > 0.0 else (1.0 if bool(finite.any()) else 0.0)
+    top = float(raw.max())
+    base = (top if top > 0.0 else 1.0) * 1e-9
+    values = raw.tolist()
+    ties = tie.detach().double().cpu().reshape(-1).tolist() if tie is not None else []
+    if len(ties) != n:
+        ties = [0.0] * n
+    rest = sorted((i for i in range(n) if values[i] <= 0.0), key=lambda i: (values[i], ties[i], -i))
+    out = [value + 2.0 * base for value in values]
+    for rank, i in enumerate(rest):
+        out[i] = base * (1.0 + rank / float(len(rest)))
+    out = torch.tensor(out, dtype=torch.float64)
+    return out / out.max()
+
+
+def taylor_scores_by_name(model: nn.Module, batches, device=None) -> Dict[str, torch.Tensor]:
+    """
+    ``{module name: score per output filter}`` of the first-order Taylor criterion for every Conv2d / Linear of
+    ``model``: ``bind_taylor_scores`` over every batch of ``batches`` (a list of ``(x, y)``), read back by module name
+    and made strictly positive (``_positive_scores``, ties to the filter's L1 norm). A layer the loss does not reach
+    in eval mode has a first-order score of 0 on every filter, which leaves its filters in L1 order.
+
+    Names survive ``copy.deepcopy`` and a structural resize of other layers, ids do not, so these scores can be bound
+    to any copy of ``model`` (``bind_scores_by_name``). The model is left as it was found: every module's train / eval
+    flag, every parameter's ``requires_grad`` and no gradient held. The id-keyed table ``bind_taylor_scores`` fills is
+    emptied again. Gradients are enabled here whatever the caller's context.
+    """
+    model = ddp.unwrap(model)
+    batches = list(batches)
+    out: Dict[str, torch.Tensor] = {}
+    if not batches:
+        return out
+    flags = [(param, param.requires_grad) for param in model.parameters()]
+    modes = [(module, module.training) for module in model.modules()]
+    try:
+        with torch.enable_grad():
+            bind_taylor_scores(model, batches, device, n_batches=len(batches))
+        for name, module in model.named_modules():
+            if not isinstance(module, PRUNABLE_TYPES) or getattr(module, "weight", None) is None:
+                continue
+            weight = module.weight.detach()
+            l1 = weight.reshape(weight.size(0), -1).abs().sum(dim=1)
+            score = _TAYLOR_SCORES.get(id(module))
+            out[name] = _positive_scores(torch.zeros_like(l1) if score is None else score, l1)
+    finally:
+        _TAYLOR_SCORES.clear()
+        for param, flag in flags:
+            param.requires_grad_(flag)
+        for module, training in modes:
+            module.training = training
+    return out
+
+
+def _consumer_masks(group, device):
+    """
+    ``(masks, reason)``: where a channel of ``group`` can be zeroed on its way into every layer that reads it.
+    ``masks`` holds one ``(module, dim, size, {channel: input indices})`` per consumer: ``dim`` is the input axis the
+    indices address (1 for a Conv2d, the last for a Linear), ``size`` that axis' length, and a channel's indices are
+    its positions in the consumer's input as ``channel_groups.Ref`` gives them (``positions`` / ``producer_idx``, so a
+    concatenation's offset and a channel shuffle are followed; a Linear behind a flatten reads each channel as a run
+    of ``in_features / total`` inputs, as ``_expand_indices_for_flatten`` slices it). ``reason`` is None, or says why
+    a consumer cannot be masked (``masks`` is then None): the same cases in which ``prune_group_structurally`` cannot
+    resize it.
+    """
+    width = int(group.width)
+    merged: Dict[int, tuple] = {}
+    for ref in group.consumers:
+        module, total = ref.module, int(ref.total)
+        if isinstance(module, nn.Conv2d):
+            dim, size, span = 1, int(module.in_channels), 1
+            if size != total:
+                return None, "a Conv2d consumer's input is not as wide as the traced tensor"
+        elif isinstance(module, nn.Linear):
+            dim, size = -1, int(module.in_features)
+            if total <= 0 or size % total != 0:
+                return None, "a Linear consumer does not read a whole number of inputs per channel"
+            span = size // total
+        else:
+            return None, f"a consumer is a {type(module).__name__}, neither Conv2d nor Linear"
+        positions = [int(p) for p in ref.positions]
+        channels = [int(c) for c in ref.producer_idx] if ref.producer_idx else list(range(len(positions)))
+        if len(channels) != len(positions) or (not ref.producer_idx and len(positions) != width):
+            return None, "a consumer reads a part of the group that is not indexed by channel"
+        entry = merged.setdefault(id(module), (module, dim, size, {}))
+        for channel, position in zip(channels, positions):
+            if not (0 <= channel < width and 0 <= position < total):
+                return None, "a consumer's channel map is out of range"
+            entry[3].setdefault(channel, []).extend(range(position * span, (position + 1) * span))
+    masks = [(module, dim, size, {channel: torch.tensor(sorted(set(index)), dtype=torch.long, device=device)
+                                  for channel, index in cols.items()})
+             for module, dim, size, cols in merged.values()]
+    return masks, None
+
+
+def _mask_hook(dim: int, size: int, cols: dict, state: dict):
+    """A forward pre-hook that hands its module a copy of the input with the indices of ``state["channel"]`` zeroed
+    along ``dim`` (the input itself is not touched: another layer may read it). ``state["fired"]`` collects the
+    modules reached with an input of the expected ``size``; anything else is noted in ``state["bad"]``."""
+    def hook(module, args):
+        channel = state["channel"]
+        if channel is None:
+            return None
+        x = args[0] if args else None
+        if not torch.is_tensor(x) or x.dim() < 2 or int(x.shape[dim]) != size:
+            state["bad"] = type(module).__name__
+            return None
+        state["fired"].add(id(module))
+        index = cols.get(channel)
+        if index is None:  # this consumer reads a part of the group that does not hold the channel
+            return None
+        return (x.index_fill(dim if dim >= 0 else x.dim() + dim, index, 0.0),) + tuple(args[1:])
+    return hook
+
+
+@torch.no_grad()
+def measured_scores_by_name(model: nn.Module, batches, layers=None,
+                            report: Optional[dict] = None) -> Dict[str, torch.Tensor]:
+    """
+    ``{module name: score per channel}`` of the ``measured`` criterion: for each coupled group, the score of channel c
+    is the rise of the mean cross-entropy over ``batches`` (a list of ``(x, y)`` train batches) when c alone is
+    removed from the group, with the model in eval mode, its BatchNorm statistics untouched and no gradient.
+
+    A channel is removed the way the structural cut removes it: it is zeroed in the input of *every* layer that
+    reads the group (``_consumer_masks``, forward pre-hooks; no weight is written). That is what cutting it from every
+    producer of the group at once computes, whatever lies between a producer and a reader (the producer's own
+    BatchNorm, a depthwise convolution and its BatchNorm, a residual sum fed by several producers, a BatchNorm that
+    reads the residual stream before the next convolution), and it needs nothing ``channel_groups`` does not expose.
+    One forward per channel and batch; a channel that is all zeros in every producer is not measured.
+
+    ``layers`` (None: every prunable group at least two channels wide) names layers of ``model`` whose groups are
+    measured. Every producer and depthwise layer of a measured group gets the group's vector under its own name, made
+    strictly positive (``_positive_scores``, ties to the group's L1 score). A layer whose group cannot be measured
+    gets no entry, so a cut of it ranks by L1 (``_measured_per_filter``); ``report`` (a dict, filled when given) lists
+    those under ``unmeasured`` as ``(names, reason)``, beside ``groups``, ``channels`` (forwards per batch),
+    ``batches``, ``base_loss``, ``seconds`` and ``raw`` (``{sorted producer names: loss rise per channel}``).
+    Every module's train / eval flag is put back.
+    """
+    started = time.perf_counter()
+    model = ddp.unwrap(model)
+    device = next(model.parameters()).device
+    prepared = []
+    for x, y in batches:
+        if y.dim() > 1 and y.shape[1] > 1:
+            y = torch.argmax(y, dim=1)
+        prepared.append((x.to(device), y.long().to(device)))
+    count = sum(int(y.numel()) for _x, y in prepared)
+    if count == 0:
+        raise ValueError("the measured criterion needs at least one calibration batch")
+    info = {"groups": 0, "channels": 0, "batches": len(prepared), "unmeasured": [], "raw": {}, "base_loss": None,
+            "seconds": 0.0}
+    out: Dict[str, torch.Tensor] = {}
+    loss_fn = nn.CrossEntropyLoss(reduction="sum")
+
+    def loss_sum():
+        value = None
+        for x, y in prepared:
+            term = loss_fn(model(x), y).double()
+            value = term if value is None else value + term
+        return value
+
+    modes = [(module, module.training) for module in model.modules()]
+    model.eval()
+    try:
+        names = {id(module): name for name, module in model.named_modules()}
+        groups = channel_groups.build_channel_groups(model)
+        targets, seen = [], set()
+        if groups is None:
+            info["unmeasured"].append(("the model", "it is not symbolically traceable"))
+        elif layers is None:
+            targets = [group for group in groups
+                       if group.prunable and int(group.width) >= 2 and (group.producers or group.depthwise)]
+        else:
+            for layer in layers:
+                label = names.get(id(layer), type(layer).__name__)
+                group = channel_groups.group_of(groups, layer)
+                if group is None:
+                    info["unmeasured"].append((label, "the layer produces no channel group"))
+                elif not group.prunable:
+                    info["unmeasured"].append((label, f"its group is not prunable ({group.reason})"))
+                elif int(group.width) >= 2 and id(group) not in seen:
+                    seen.add(id(group))
+                    targets.append(group)
+        base = float(loss_sum()) / count if targets else None
+        info["base_loss"] = base
+        for group in targets:
+            members = list(group.producers) + list(group.depthwise)
+            width = int(group.width)
+            key = tuple(sorted(names.get(id(member), "?") for member in members))
+            if any(id(member) not in names or layer_width(member) != width for member in members):
+                info["unmeasured"].append(("+".join(key), "a layer owns only part of the group"))
+                continue
+            masks, reason = _consumer_masks(group, device)
+            live, sums = [], []
+            if reason is None:
+                dead = None
+                for member in members:
+                    gone = member.weight.detach().reshape(width, -1).abs().sum(dim=1) <= 0
+                    dead = gone if dead is None else dead & gone
+                live = [channel for channel, gone in enumerate(dead.tolist()) if not gone]
+                state = {"channel": None, "fired": set(), "bad": None}
+                handles = [module.register_forward_pre_hook(_mask_hook(dim, size, cols, state))
+                           for module, dim, size, cols in masks]
+                try:
+                    for channel in (live if masks else ()):  # no reader: no channel changes the loss
+                        state["channel"] = channel
+                        sums.append(loss_sum())
+                        if len(sums) == 1 and (state["bad"] is not None or len(state["fired"]) != len(masks)):
+                            reason = "a consumer was not reached with the traced input"
+                            break
+                finally:
+                    state["channel"] = None
+                    for handle in handles:
+                        handle.remove()
+            if reason is not None:
+                info["unmeasured"].append(("+".join(key), reason))
+                continue
+            raw = torch.zeros(width, dtype=torch.float64)
+            if sums:
+                raw[torch.tensor(live, dtype=torch.long)] = torch.stack(sums).cpu() / count - base
+            vector = _positive_scores(raw, group_importance(group, "l1"))
+            for member in members:
+                out[names[id(member)]] = vector
+            info["raw"][key] = raw
+            info["groups"] += 1
+            info["channels"] += len(sums)
+    finally:
+        for module, training in modes:
+            module.training = training
+    info["seconds"] = time.perf_counter() - started
+    if report is not None:
+        report.update(info)
+    return out
+
+
+def data_scores(model: nn.Module, mode: str, batches, layers=None, log=None, source: str = "") -> Dict[str, torch.Tensor]:
+    """
+    The name-keyed scores of a data criterion (``DATA_MODES``) for ``model`` on ``batches`` (a list of ``(x, y)``
+    calibration TRAIN batches, all of them used): ``taylor_scores_by_name`` (every layer, in one pass per batch) or
+    ``measured_scores_by_name`` (the groups of ``layers``; None for all). With ``log`` one line says what was scored
+    and how long it took, ``source`` naming whose cut it is for:
+    ``[eval] cut scores measured: <channels> channels of <groups> groups on <n> train batches in <s> s (<source>)``,
+    with a WARNING naming every group that could not be measured and ranks by L1 instead.
+    """
+    started = time.perf_counter()
+    batches = list(batches)
+    where = f" ({source})" if source else ""
+    if mode == "taylor":
+        scores = taylor_scores_by_name(model, batches)
+        if log is not None:
+            log(f"[eval] cut scores taylor: {len(scores)} layers on {len(batches)} train batches in "
+                f"{time.perf_counter() - started:.1f} s{where}")
+        return scores
+    if mode != "measured":
+        raise ValueError(f"data_scores: {mode!r} is not a data criterion; expected one of {DATA_MODES}")
+    report: dict = {}
+    scores = measured_scores_by_name(model, batches, layers=layers, report=report)
+    if log is not None:
+        line = (f"[eval] cut scores measured: {report['channels']} channels of {report['groups']} groups on "
+                f"{report['batches']} train batches in {report['seconds']:.1f} s{where}")
+        if report["unmeasured"]:
+            shown = "; ".join(f"{label}: {reason}" for label, reason in report["unmeasured"][:4])
+            line += (f"; WARNING {len(report['unmeasured'])} not measured, ranked by L1 ({shown}"
+                     + ("; ..." if len(report["unmeasured"]) > 4 else "") + ")")
+        log(line)
+    return scores
+
+
+def _score_table(mode: str) -> Dict[int, torch.Tensor]:
+    if mode == "taylor":
+        return _TAYLOR_SCORES
+    if mode == "measured":
+        return _MEASURED_SCORES
+    raise ValueError(f"{mode!r} is not a data criterion; expected one of {DATA_MODES}")
+
+
+def bind_scores_by_name(model: nn.Module, mode: str, scores: Dict[str, torch.Tensor]) -> int:
+    """
+    Bind name-keyed data scores (``data_scores``) to the modules ``model`` holds *now*, for ``filter_importance`` /
+    ``group_importance`` under ``mode``: the id-keyed table of ``mode`` is emptied and refilled with every Conv2d /
+    Linear of ``model`` whose name has a score of its width. Call it right before each cut of a copy that is being
+    resized (a structural cut replaces the layers that read the group, so their ids change and their names do not).
+    The scores stay in force by name until ``unbind_scores``, so ``rebind_named_scores`` can re-key them for the
+    backup copy ``prune_current_model`` restores. Returns the number of layers bound.
+    """
+    table = _score_table(mode)
+    table.clear()
+    bound = 0
+    for name, module in ddp.unwrap(model).named_modules():
+        score = scores.get(name)
+        if score is None or not isinstance(module, PRUNABLE_TYPES) or int(score.numel()) != layer_width(module):
+            continue
+        table[id(module)] = score
+        bound += 1
+    if mode == "measured":
+        _MEASURED_STATE["bound"] = True
+    _NAMED_SCORES.update(mode=mode, scores=scores)
+    return bound
+
+
+def rebind_named_scores(model: nn.Module) -> int:
+    """Re-key the name-keyed scores now in force (``bind_scores_by_name``) for ``model``, another copy of the same
+    network: ``prune_current_model`` calls it after it restores its backup. Nothing happens, and 0 is returned, when
+    no scores are in force by name (every run without a data criterion of ``SPECTRA_CUT_IMPORTANCE``)."""
+    if _NAMED_SCORES["scores"] is None:
+        return 0
+    return bind_scores_by_name(model, _NAMED_SCORES["mode"], _NAMED_SCORES["scores"])
+
+
+def unbind_scores() -> None:
+    """Drop the name-keyed scores in force and empty their id-keyed table, so no later ranking reads them."""
+    mode = _NAMED_SCORES["mode"]
+    if mode is not None:
+        _score_table(mode).clear()
+    if mode == "measured":
+        _MEASURED_STATE["bound"] = False
+    _NAMED_SCORES.update(mode=None, scores=None)
+
+
+def scores_bound(mode: str) -> bool:
+    """True while name-keyed scores of ``mode`` are in force (between ``bind_scores_by_name`` and ``unbind_scores``)."""
+    return _NAMED_SCORES["mode"] == mode and _NAMED_SCORES["scores"] is not None
+
+
+def has_bound_score(layer: nn.Module, mode: str) -> bool:
+    """True when ``layer`` has a bound score of its own width under the data criterion ``mode``."""
+    score = _score_table(mode).get(id(layer))
+    return score is not None and int(score.numel()) == layer_width(layer)
+
+
+def _measured_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor:
+    """Bound ``measured`` score; dead filters 0. With no measured scores bound at all it raises: this criterion has no
+    meaning without them, and a silent L1 ranking would pass for it. While scores are bound, a layer without one
+    (its group could not be measured, which ``data_scores`` logs) ranks by L1."""
+    if not _MEASURED_STATE["bound"]:
+        raise ValueError("filter ranking 'measured' has no scores bound: it ranks by a loss rise measured on "
+                         "calibration batches, which SPECTRA_CUT_IMPORTANCE=measured binds before each cut "
+                         "(pruning.bind_scores_by_name); it is refused rather than ranked by L1")
+    score = _MEASURED_SCORES.get(id(layer))
+    cout = int(weight.size(0))
+    dead = weight.reshape(cout, -1).abs().sum(dim=1) <= 0
+    if score is None or int(score.numel()) != cout:
+        scores = weight.reshape(cout, -1).abs().sum(dim=1)
+    else:
+        scores = score.to(device=weight.device, dtype=weight.dtype)
+    scores = scores.clone()
+    scores[dead] = 0
+    return scores
+
+
+def _measured_group_scores(group) -> Optional[torch.Tensor]:
+    """The bound ``measured`` score of each channel of ``group``: one vector for the whole group (the loss rise is
+    measured with the channel removed from every producer at once), not a vote per producer. A channel scores 0 only
+    when it is all zeros in every producer and depthwise layer, the channels an L1 vote also scores 0. None when the
+    group's layers do not all hold that one vector (``group_importance`` then falls back to the vote)."""
+    members = list(group.producers) + list(group.depthwise)
+    width = int(group.width)
+    if not members:
+        return None
+    score = _MEASURED_SCORES.get(id(members[0]))
+    if score is None or int(score.numel()) != width:
+        return None
+    dead = None
+    for member in members:
+        weight = member.weight.detach()
+        if _MEASURED_SCORES.get(id(member)) is not score or int(weight.size(0)) != width:
+            return None
+        gone = weight.reshape(width, -1).abs().sum(dim=1) <= 0
+        dead = gone if dead is None else dead & gone
+    weight = members[0].weight.detach()
+    out = score.to(device=weight.device, dtype=weight.dtype).clone()
+    out[dead] = 0
+    return out
 
 
 _RANDOM_RANK: Dict[str, object] = {"gen": None, "seed": None}
@@ -270,7 +691,8 @@ def filter_importance(layer: nn.Module, mode: Optional[str] = None) -> torch.Ten
     ``|γ|`` when ``bind_bn_scales`` has paired it. All of these are zero iff the filter is
     all zeros, so ``alive_filters`` stays well-defined. ``mode`` overrides the environment
     default for one call (ranking chosen by the action). ``random`` draws a fresh score per call
-    (see the module docstring).
+    (see the module docstring). ``measured`` reads the scores ``bind_scores_by_name`` bound and
+    raises when none are bound.
     """
     weight = layer.weight.detach()
     mode = filter_importance_mode(mode)
@@ -284,6 +706,8 @@ def filter_importance(layer: nn.Module, mode: Optional[str] = None) -> torch.Ten
         return _bn_scale_per_filter(layer, weight)
     if mode == "taylor":
         return _taylor_per_filter(layer, weight)
+    if mode == "measured":
+        return _measured_per_filter(layer, weight)
     if mode == "random":
         return _random_per_filter(weight)
     return weight.reshape(weight.size(0), -1).abs().sum(dim=1)
@@ -536,7 +960,15 @@ def group_importance(group, mode: Optional[str] = None) -> Optional[torch.Tensor
     SPECTRA does both: every producer votes on the same channel index via
     ``filter_importance``, each vote is normalised by its own maximum (so a 3x3 conv cannot
     outvote a 1x1 shortcut just by having larger weights), and the votes are summed.
+
+    ``measured`` is the exception: its score is taken on the whole group at once (the loss rise
+    when the channel leaves every producer together), so the group's one bound vector is
+    returned as it is (``_measured_group_scores``).
     """
+    if filter_importance_mode(mode) == "measured":
+        shared = _measured_group_scores(group)
+        if shared is not None:
+            return shared
     votes = []
     for producer in list(group.producers) + list(group.depthwise):
         importance = filter_importance(producer, mode)
