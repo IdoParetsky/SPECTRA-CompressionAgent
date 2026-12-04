@@ -61,12 +61,17 @@ Filter ranking (``SPECTRA_FILTER_IMPORTANCE``, default ``l1``)
             consumer of the group reads it, nothing else changed and nothing re-trained: the single-channel
             ablation that Molchanov et al. (ICLR 2017) use as their oracle. One forward per channel and batch
             (``measured_scores_by_name``). It needs scores bound first and refuses to rank without them.
+    ``redundancy`` How well the other channels of a coupled group predict a channel on the input of the first
+            convolution that reads the whole group: greedy backward elimination on the Gram matrix of those
+            channels over calibration train batches (``redundancy_scores_by_name``); the channel whose removal
+            costs the least conditional variance goes first, so a copy of another channel goes before an
+            independent one. It needs scores bound first and refuses to rank without them.
 
-    The two data criteria (``DATA_MODES``) are ranked by an evaluation's cuts under ``SPECTRA_CUT_IMPORTANCE``
+    The data criteria (``DATA_MODES``) are ranked by an evaluation's cuts under ``SPECTRA_CUT_IMPORTANCE``
     (``fortify.cut_importance``, default off): the scores are computed on calibration train batches, kept by module
     name (``data_scores``) and bound to the copy being cut (``bind_scores_by_name``). They are made strictly
     positive (``_positive_scores``), because a score of 0 means "this filter is already removed" to every
-    selector here: a cut under either criterion then leaves the widths an L1 cut leaves and differs only in which
+    selector here: a cut under any of them then leaves the widths an L1 cut leaves and differs only in which
     channels survive.
 
     Poplar / metaheuristic channel search, MLPruner, DAGP, flow-guided pruning, and
@@ -115,13 +120,18 @@ def normalize_importance_mode(raw) -> str:
         return "random"
     if raw == "measured":
         return "measured"
+    if raw == "redundancy":
+        return "redundancy"
     return "l1"
 
 
-IMPORTANCE_MODES = ("l1", "l2", "svd", "fpgm", "bn_scale", "taylor", "random", "measured")
+IMPORTANCE_MODES = ("l1", "l2", "svd", "fpgm", "bn_scale", "taylor", "random", "measured", "redundancy")
 # The criteria scored on data. A cut ranks by one of them only after its scores are bound: ``bind_taylor_scores`` for
 # an action's ``taylor``, ``bind_scores_by_name`` for both under ``SPECTRA_CUT_IMPORTANCE``.
-DATA_MODES = ("taylor", "measured")
+DATA_MODES = ("taylor", "measured", "redundancy")
+# The data criteria whose score is one vector for a whole coupled group, shared by every producer and depthwise layer
+# of it under its own module name (``group_importance`` returns that vector, not a vote per producer).
+GROUPED_MODES = ("measured", "redundancy")
 
 
 def strict_importance_mode(raw) -> str:
@@ -206,6 +216,9 @@ def _taylor_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor:
 
 _MEASURED_SCORES: Dict[int, torch.Tensor] = {}
 _MEASURED_STATE: Dict[str, bool] = {"bound": False}
+_REDUND_SCORES: Dict[int, torch.Tensor] = {}
+_REDUND_STATE: Dict[str, bool] = {"bound": False}
+_GROUPED_TABLES = {"measured": (_MEASURED_SCORES, _MEASURED_STATE), "redundancy": (_REDUND_SCORES, _REDUND_STATE)}
 _NAMED_SCORES: Dict[str, object] = {"mode": None, "scores": None}
 
 
@@ -343,6 +356,31 @@ def _mask_hook(dim: int, size: int, cols: dict, state: dict):
     return hook
 
 
+def _planned_groups(model: nn.Module, layers, names: Dict[int, str], info: dict) -> list:
+    """The coupled groups a grouped data criterion scores: every prunable group at least two channels wide that has a
+    producer or a depthwise layer (``layers`` None), else the groups of ``layers``, each once. What cannot be scored is
+    added to ``info["unmeasured"]`` as ``(label, reason)``."""
+    groups = channel_groups.build_channel_groups(model)
+    targets, seen = [], set()
+    if groups is None:
+        info["unmeasured"].append(("the model", "it is not symbolically traceable"))
+    elif layers is None:
+        targets = [group for group in groups
+                   if group.prunable and int(group.width) >= 2 and (group.producers or group.depthwise)]
+    else:
+        for layer in layers:
+            label = names.get(id(layer), type(layer).__name__)
+            group = channel_groups.group_of(groups, layer)
+            if group is None:
+                info["unmeasured"].append((label, "the layer produces no channel group"))
+            elif not group.prunable:
+                info["unmeasured"].append((label, f"its group is not prunable ({group.reason})"))
+            elif int(group.width) >= 2 and id(group) not in seen:
+                seen.add(id(group))
+                targets.append(group)
+    return targets
+
+
 @torch.no_grad()
 def measured_scores_by_name(model: nn.Module, batches, layers=None,
                             report: Optional[dict] = None) -> Dict[str, torch.Tensor]:
@@ -393,24 +431,7 @@ def measured_scores_by_name(model: nn.Module, batches, layers=None,
     model.eval()
     try:
         names = {id(module): name for name, module in model.named_modules()}
-        groups = channel_groups.build_channel_groups(model)
-        targets, seen = [], set()
-        if groups is None:
-            info["unmeasured"].append(("the model", "it is not symbolically traceable"))
-        elif layers is None:
-            targets = [group for group in groups
-                       if group.prunable and int(group.width) >= 2 and (group.producers or group.depthwise)]
-        else:
-            for layer in layers:
-                label = names.get(id(layer), type(layer).__name__)
-                group = channel_groups.group_of(groups, layer)
-                if group is None:
-                    info["unmeasured"].append((label, "the layer produces no channel group"))
-                elif not group.prunable:
-                    info["unmeasured"].append((label, f"its group is not prunable ({group.reason})"))
-                elif int(group.width) >= 2 and id(group) not in seen:
-                    seen.add(id(group))
-                    targets.append(group)
+        targets = _planned_groups(model, layers, names, info)
         base = float(loss_sum()) / count if targets else None
         info["base_loss"] = base
         for group in targets:
@@ -463,13 +484,211 @@ def measured_scores_by_name(model: nn.Module, batches, layers=None,
     return out
 
 
+# ------------------------------------------------------------------ redundancy: how well the others predict a channel
+
+REDUNDANCY_ROWS = 4096      # rows (samples x positions) kept per calibration batch, by a fixed stride
+REDUNDANCY_RIDGE = 1e-3     # of the mean variance, added to the Gram matrix's diagonal
+REDUNDANCY_REFRESH = 64     # removals between two fresh inverses (the downdate drifts)
+
+
+def _redundancy_reader(group):
+    """``(module, positions)`` of the first consumer of ``group`` that is a Conv2d whose ``Ref`` covers the whole group:
+    its ``producer_idx`` (empty, read as ``0..len(positions)-1``) holds every channel ``0..width-1`` once, at ``width``
+    distinct positions of an input as wide as the traced tensor. ``positions[c]`` is channel c's input index. None when
+    no consumer qualifies. (``channel_groups`` gives a full-width reader ``producer_idx = 0..width-1``, not an empty
+    tuple.)"""
+    width = int(group.width)
+    for ref in group.consumers:
+        module = ref.module
+        if not isinstance(module, nn.Conv2d):
+            continue
+        positions = [int(p) for p in ref.positions]
+        channels = [int(c) for c in ref.producer_idx] if ref.producer_idx else list(range(len(positions)))
+        size = int(module.in_channels)
+        if (len(positions) != width or len(channels) != width or sorted(channels) != list(range(width))
+                or int(ref.total) != size or len(set(positions)) != width
+                or min(positions) < 0 or max(positions) >= size):
+            continue
+        by_channel = [0] * width
+        for channel, position in zip(channels, positions):
+            by_channel[channel] = position
+        return module, by_channel
+    return None
+
+
+@torch.no_grad()
+def _reader_rows(model: nn.Module, module: nn.Conv2d, positions, inputs):
+    """
+    ``(rows, reason)``: the group's channels at the input of ``module`` over ``inputs`` (a list of input tensors, one
+    forward each, in the model's current mode). A forward pre-hook takes the input ``x`` (N, C_in, H, W), reads the rows
+    samples x positions (N * H * W of them, kept at most ``REDUNDANCY_ROWS`` by a fixed stride: rows 0, s, 2s, ...) and
+    the columns ``positions``, and copies them out (float64, CPU), so a later in-place layer cannot change them. The
+    batches are stacked: (rows, width). ``reason`` is None, or says why the reader could not be read (``rows`` is then
+    None).
+    """
+    parts, bad = [], []
+    index = torch.tensor(positions, dtype=torch.long)
+
+    def hook(_module, args):
+        x = args[0] if args else None
+        if not torch.is_tensor(x) or x.dim() != 4 or int(x.shape[1]) != int(module.in_channels):
+            bad.append(type(_module).__name__)
+            return None
+        n, c, h, w = (int(s) for s in x.shape)
+        total = n * h * w
+        stride = max(1, -(-total // REDUNDANCY_ROWS))
+        rows = torch.arange(0, total, stride, device=x.device)
+        taken = x.detach().reshape(n, c, h * w)[rows // (h * w), :, rows % (h * w)]      # (rows, C_in)
+        parts.append(taken.index_select(1, index.to(x.device)).double().cpu())
+        return None
+
+    handle = module.register_forward_pre_hook(hook)
+    try:
+        for x in inputs:
+            model(x)
+    finally:
+        handle.remove()
+    if bad or len(parts) < len(inputs):
+        return None, "the reader was not reached with the traced input"
+    return torch.cat(parts, dim=0), None
+
+
+def _redundancy_gram(rows: torch.Tensor) -> torch.Tensor:
+    """``G = A^T A / n`` of the centred columns of ``rows`` (float64), plus ``REDUNDANCY_RIDGE`` times the mean of its
+    diagonal on the diagonal (1e-12 when that mean is not above 0)."""
+    centred = rows - rows.mean(dim=0, keepdim=True)
+    gram = centred.t() @ centred / float(rows.shape[0])
+    mean = float(torch.diagonal(gram).mean())
+    ridge = REDUNDANCY_RIDGE * mean if mean > 0.0 else 1e-12
+    return gram + ridge * torch.eye(int(gram.shape[0]), dtype=gram.dtype)
+
+
+def _redundancy_order(gram: torch.Tensor, alive, tie=None, refresh: int = REDUNDANCY_REFRESH, trace=None):
+    """
+    The channels of ``alive`` (indices into ``gram``) in the order greedy backward elimination removes them, the last
+    one that remains at the end. ``P`` is the inverse of ``gram`` restricted to the channels that remain; at each step
+    the channel with the smallest conditional variance ``1 / P[j, j]`` goes (ties: the smaller ``tie`` value, then
+    the larger index), and ``P`` is downdated, ``P - outer(P[:, j], P[j, :]) / P[j, j]`` with row and column j
+    dropped. ``P`` is recomputed by a fresh inverse every ``refresh`` removals (and when a diagonal entry of the
+    downdated ``P`` is not above 0). ``trace`` (a list, if given) gets ``(remaining indices, P)`` after each removal.
+    """
+    remaining = [int(i) for i in alive]
+    order = []
+    if not remaining:
+        return order
+    ties = [float(v) for v in tie] if tie is not None else [0.0] * int(gram.shape[0])
+    inverse, since = None, 0
+    while len(remaining) > 1:
+        if inverse is not None and since > 0 and bool((torch.diagonal(inverse) <= 0).any()):
+            inverse = None
+        if inverse is None or since >= refresh:
+            index = torch.tensor(remaining, dtype=torch.long)
+            inverse = torch.linalg.inv(gram[index][:, index])
+            since = 0
+        cond = 1.0 / torch.diagonal(inverse)
+        near = torch.nonzero(cond == cond.min()).flatten().tolist()
+        if not near:
+            raise ValueError("the conditional variances are not finite")
+        k = min(near, key=lambda p: (ties[remaining[p]], -remaining[p]))
+        order.append(remaining[k])
+        keep = torch.tensor([p for p in range(len(remaining)) if p != k], dtype=torch.long)
+        column, row = inverse[:, k].clone(), inverse[k, :].clone()
+        inverse = (inverse - torch.outer(column, row) / inverse[k, k])[keep][:, keep]
+        del remaining[k]
+        since += 1
+        if trace is not None:
+            trace.append((list(remaining), inverse.clone()))
+    order.append(remaining[0])
+    return order
+
+
+@torch.no_grad()
+def redundancy_scores_by_name(model: nn.Module, batches, layers=None,
+                              report: Optional[dict] = None) -> Dict[str, torch.Tensor]:
+    """
+    ``{module name: score per channel}`` of the ``redundancy`` criterion: for each coupled group, the order in which
+    greedy backward elimination removes its channels (``_redundancy_order``) on the Gram matrix of the group's channels
+    at the input of its first reader, over the calibration TRAIN ``batches`` (a list of ``(x, y)``; only ``x`` is
+    used), the model in eval mode, no gradient and nothing written.
+
+    The reader is the first consumer that is a Conv2d whose ``Ref`` covers the whole group (``_redundancy_reader``);
+    a group without one is not scored. The first channel removed scores 1 and the last one that remains scores the number of
+    channels that are alive (not all zeros in every producer and depthwise layer, as ``measured`` decides); a dead
+    channel scores 0. The vector goes through ``_positive_scores`` (ties to the group's L1 score), so every alive
+    channel stays above 0 and a cut under this criterion lands on L1's widths. Every producer and depthwise layer of a
+    scored group gets the group's vector under its own name. A group that cannot be scored gets no entry, so a cut of it
+    ranks by L1; ``report`` (a dict, filled when given) lists those under ``unmeasured`` as ``(names, reason)``, beside
+    ``groups``, ``channels`` (alive channels scored), ``batches``, ``seconds`` and ``raw`` (``{sorted producer names:
+    removal position per channel}``). Every module's train / eval flag is put back.
+    """
+    started = time.perf_counter()
+    model = ddp.unwrap(model)
+    device = next(model.parameters()).device
+    inputs = [x.to(device) for x, _y in batches]
+    if not inputs:
+        raise ValueError("the redundancy criterion needs at least one calibration batch")
+    info = {"groups": 0, "channels": 0, "batches": len(inputs), "unmeasured": [], "raw": {}, "base_loss": None,
+            "seconds": 0.0}
+    out: Dict[str, torch.Tensor] = {}
+    modes = [(module, module.training) for module in model.modules()]
+    model.eval()
+    try:
+        names = {id(module): name for name, module in model.named_modules()}
+        for group in _planned_groups(model, layers, names, info):
+            members = list(group.producers) + list(group.depthwise)
+            width = int(group.width)
+            key = tuple(sorted(names.get(id(member), "?") for member in members))
+            if any(id(member) not in names or layer_width(member) != width for member in members):
+                info["unmeasured"].append(("+".join(key), "a layer owns only part of the group"))
+                continue
+            reader = _redundancy_reader(group)
+            if reader is None:
+                info["unmeasured"].append(("+".join(key), "no full-width Conv2d reader"))
+                continue
+            rows, reason = _reader_rows(model, reader[0], reader[1], inputs)
+            gram = _redundancy_gram(rows) if rows is not None else None
+            if gram is not None and not bool(torch.isfinite(gram).all()):
+                reason = "the reader's input is not finite"
+            if reason is None:
+                dead = None
+                for member in members:
+                    gone = member.weight.detach().reshape(width, -1).abs().sum(dim=1).cpu() <= 0
+                    dead = gone if dead is None else dead & gone
+                alive = [channel for channel, gone in enumerate(dead.tolist()) if not gone]
+                l1 = group_importance(group, "l1")
+                tie = l1.detach().double().cpu().tolist() if l1 is not None and int(l1.numel()) == width else None
+                try:
+                    order = _redundancy_order(gram, alive, tie)
+                except (RuntimeError, ValueError):
+                    order, reason = [], "its Gram matrix could not be inverted"
+            if reason is not None:
+                info["unmeasured"].append(("+".join(key), reason))
+                continue
+            raw = torch.zeros(width, dtype=torch.float64)
+            for position, channel in enumerate(order, start=1):
+                raw[channel] = float(position)
+            vector = _positive_scores(raw, torch.tensor(tie, dtype=torch.float64) if tie is not None else None)
+            for member in members:
+                out[names[id(member)]] = vector
+            info["raw"][key] = raw
+            info["groups"] += 1
+            info["channels"] += len(alive)
+    finally:
+        for module, training in modes:
+            module.training = training
+    info["seconds"] = time.perf_counter() - started
+    if report is not None:
+        report.update(info)
+    return out
+
+
 def data_scores(model: nn.Module, mode: str, batches, layers=None, log=None, source: str = "") -> Dict[str, torch.Tensor]:
     """
     The name-keyed scores of a data criterion (``DATA_MODES``) for ``model`` on ``batches`` (a list of ``(x, y)``
     calibration TRAIN batches, all of them used): ``taylor_scores_by_name`` (every layer, in one pass per batch) or
-    ``measured_scores_by_name`` (the groups of ``layers``; None for all). With ``log`` one line says what was scored
+    ``measured_scores_by_name`` or ``redundancy_scores_by_name`` (the groups of ``layers``; None for all). With ``log`` one line says what was scored
     and how long it took, ``source`` naming whose cut it is for:
-    ``[eval] cut scores measured: <channels> channels of <groups> groups on <n> train batches in <s> s (<source>)``,
+    ``[eval] cut scores <mode>: <channels> channels of <groups> groups on <n> train batches in <s> s (<source>)``,
     with a WARNING naming every group that could not be measured and ranks by L1 instead.
     """
     started = time.perf_counter()
@@ -481,12 +700,13 @@ def data_scores(model: nn.Module, mode: str, batches, layers=None, log=None, sou
             log(f"[eval] cut scores taylor: {len(scores)} layers on {len(batches)} train batches in "
                 f"{time.perf_counter() - started:.1f} s{where}")
         return scores
-    if mode != "measured":
+    if mode not in GROUPED_MODES:
         raise ValueError(f"data_scores: {mode!r} is not a data criterion; expected one of {DATA_MODES}")
     report: dict = {}
-    scores = measured_scores_by_name(model, batches, layers=layers, report=report)
+    scorer = measured_scores_by_name if mode == "measured" else redundancy_scores_by_name
+    scores = scorer(model, batches, layers=layers, report=report)
     if log is not None:
-        line = (f"[eval] cut scores measured: {report['channels']} channels of {report['groups']} groups on "
+        line = (f"[eval] cut scores {mode}: {report['channels']} channels of {report['groups']} groups on "
                 f"{report['batches']} train batches in {report['seconds']:.1f} s{where}")
         if report["unmeasured"]:
             shown = "; ".join(f"{label}: {reason}" for label, reason in report["unmeasured"][:4])
@@ -501,6 +721,8 @@ def _score_table(mode: str) -> Dict[int, torch.Tensor]:
         return _TAYLOR_SCORES
     if mode == "measured":
         return _MEASURED_SCORES
+    if mode == "redundancy":
+        return _REDUND_SCORES
     raise ValueError(f"{mode!r} is not a data criterion; expected one of {DATA_MODES}")
 
 
@@ -522,8 +744,8 @@ def bind_scores_by_name(model: nn.Module, mode: str, scores: Dict[str, torch.Ten
             continue
         table[id(module)] = score
         bound += 1
-    if mode == "measured":
-        _MEASURED_STATE["bound"] = True
+    if mode in _GROUPED_TABLES:
+        _GROUPED_TABLES[mode][1]["bound"] = True
     _NAMED_SCORES.update(mode=mode, scores=scores)
     return bound
 
@@ -542,8 +764,8 @@ def unbind_scores() -> None:
     mode = _NAMED_SCORES["mode"]
     if mode is not None:
         _score_table(mode).clear()
-    if mode == "measured":
-        _MEASURED_STATE["bound"] = False
+    if mode in _GROUPED_TABLES:
+        _GROUPED_TABLES[mode][1]["bound"] = False
     _NAMED_SCORES.update(mode=None, scores=None)
 
 
@@ -558,15 +780,20 @@ def has_bound_score(layer: nn.Module, mode: str) -> bool:
     return score is not None and int(score.numel()) == layer_width(layer)
 
 
-def _measured_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor:
-    """Bound ``measured`` score; dead filters 0. With no measured scores bound at all it raises: this criterion has no
-    meaning without them, and a silent L1 ranking would pass for it. While scores are bound, a layer without one
-    (its group could not be measured, which ``data_scores`` logs) ranks by L1."""
-    if not _MEASURED_STATE["bound"]:
-        raise ValueError("filter ranking 'measured' has no scores bound: it ranks by a loss rise measured on "
-                         "calibration batches, which SPECTRA_CUT_IMPORTANCE=measured binds before each cut "
-                         "(pruning.bind_scores_by_name); it is refused rather than ranked by L1")
-    score = _MEASURED_SCORES.get(id(layer))
+_GROUPED_WHAT = {"measured": "a loss rise measured on calibration batches",
+                 "redundancy": "how well the other channels of its group predict it, read on calibration batches"}
+
+
+def _grouped_per_filter(layer: nn.Module, weight: torch.Tensor, mode: str) -> torch.Tensor:
+    """Bound score of the grouped data criterion ``mode`` (``GROUPED_MODES``); dead filters 0. With no scores of that
+    mode bound at all it raises: this criterion has no meaning without them, and a silent L1 ranking would pass for it.
+    While scores are bound, a layer without one (its group could not be scored, which ``data_scores`` logs) ranks by L1."""
+    scores_table, state = _GROUPED_TABLES[mode]
+    if not state["bound"]:
+        raise ValueError(f"filter ranking {mode!r} has no scores bound: it ranks by {_GROUPED_WHAT[mode]}, "
+                         f"which SPECTRA_CUT_IMPORTANCE={mode} binds before each cut "
+                         f"(pruning.bind_scores_by_name); it is refused rather than ranked by L1")
+    score = scores_table.get(id(layer))
     cout = int(weight.size(0))
     dead = weight.reshape(cout, -1).abs().sum(dim=1) <= 0
     if score is None or int(score.numel()) != cout:
@@ -578,22 +805,34 @@ def _measured_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor
     return scores
 
 
+def _measured_per_filter(layer: nn.Module, weight: torch.Tensor) -> torch.Tensor:
+    """Bound ``measured`` score; dead filters 0 (``_grouped_per_filter``)."""
+    return _grouped_per_filter(layer, weight, "measured")
+
+
 def _measured_group_scores(group) -> Optional[torch.Tensor]:
-    """The bound ``measured`` score of each channel of ``group``: one vector for the whole group (the loss rise is
-    measured with the channel removed from every producer at once), not a vote per producer. A channel scores 0 only
+    """The bound ``measured`` score of each channel of ``group`` (``_grouped_group_scores``)."""
+    return _grouped_group_scores(group, "measured")
+
+
+def _grouped_group_scores(group, mode: str) -> Optional[torch.Tensor]:
+    """The bound score of each channel of ``group`` under the grouped data criterion ``mode``: one vector for the whole
+    group (``measured``: the loss rise with the channel removed from every producer at once; ``redundancy``: the removal
+    order of its Gram matrix), not a vote per producer. A channel scores 0 only
     when it is all zeros in every producer and depthwise layer, the channels an L1 vote also scores 0. None when the
     group's layers do not all hold that one vector (``group_importance`` then falls back to the vote)."""
+    scores_table = _GROUPED_TABLES[mode][0]
     members = list(group.producers) + list(group.depthwise)
     width = int(group.width)
     if not members:
         return None
-    score = _MEASURED_SCORES.get(id(members[0]))
+    score = scores_table.get(id(members[0]))
     if score is None or int(score.numel()) != width:
         return None
     dead = None
     for member in members:
         weight = member.weight.detach()
-        if _MEASURED_SCORES.get(id(member)) is not score or int(weight.size(0)) != width:
+        if scores_table.get(id(member)) is not score or int(weight.size(0)) != width:
             return None
         gone = weight.reshape(width, -1).abs().sum(dim=1) <= 0
         dead = gone if dead is None else dead & gone
@@ -691,8 +930,8 @@ def filter_importance(layer: nn.Module, mode: Optional[str] = None) -> torch.Ten
     ``|γ|`` when ``bind_bn_scales`` has paired it. All of these are zero iff the filter is
     all zeros, so ``alive_filters`` stays well-defined. ``mode`` overrides the environment
     default for one call (ranking chosen by the action). ``random`` draws a fresh score per call
-    (see the module docstring). ``measured`` reads the scores ``bind_scores_by_name`` bound and
-    raises when none are bound.
+    (see the module docstring). ``measured`` and ``redundancy`` read the scores ``bind_scores_by_name`` bound and
+    raise when none are bound.
     """
     weight = layer.weight.detach()
     mode = filter_importance_mode(mode)
@@ -706,8 +945,8 @@ def filter_importance(layer: nn.Module, mode: Optional[str] = None) -> torch.Ten
         return _bn_scale_per_filter(layer, weight)
     if mode == "taylor":
         return _taylor_per_filter(layer, weight)
-    if mode == "measured":
-        return _measured_per_filter(layer, weight)
+    if mode in GROUPED_MODES:
+        return _grouped_per_filter(layer, weight, mode)
     if mode == "random":
         return _random_per_filter(weight)
     return weight.reshape(weight.size(0), -1).abs().sum(dim=1)
@@ -961,12 +1200,13 @@ def group_importance(group, mode: Optional[str] = None) -> Optional[torch.Tensor
     ``filter_importance``, each vote is normalised by its own maximum (so a 3x3 conv cannot
     outvote a 1x1 shortcut just by having larger weights), and the votes are summed.
 
-    ``measured`` is the exception: its score is taken on the whole group at once (the loss rise
-    when the channel leaves every producer together), so the group's one bound vector is
-    returned as it is (``_measured_group_scores``).
+    ``measured`` and ``redundancy`` are the exception: their score is taken on the whole group at once (the loss rise
+    when the channel leaves every producer together; the removal order of the group's Gram matrix), so the group's
+    one bound vector is returned as it is (``_grouped_group_scores``).
     """
-    if filter_importance_mode(mode) == "measured":
-        shared = _measured_group_scores(group)
+    grouped = filter_importance_mode(mode)
+    if grouped in GROUPED_MODES:
+        shared = _grouped_group_scores(group, grouped)
         if shared is not None:
             return shared
     votes = []

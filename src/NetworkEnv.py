@@ -944,20 +944,20 @@ class NetworkEnv:
 
     def _bind_cut_scores(self, mode, layer, step_index):
         """
-        ``SPECTRA_CUT_IMPORTANCE=taylor | measured`` (``fortify.cut_importance``; never called otherwise): score the
+        ``SPECTRA_CUT_IMPORTANCE=taylor | measured | redundancy`` (``fortify.cut_importance``; never called otherwise): score the
         cut ``step`` is about to make of ``layer``'s group and bind the scores to the model being cut.
 
         The scores are taken on the next train batches of ``self.train_loader`` (never val or test), on
         ``self.current_model`` as it stands: ``fortify.cut_calib_batches`` batches for ``taylor`` (the first-order
         scores of ``pruning.bind_taylor_scores``, every layer), ``fortify.cut_measured_batches`` for ``measured`` (the
-        loss rise per channel of ``layer``'s group only, one forward per channel and batch). They are made strictly
+        loss rise per channel of ``layer``'s group only, one forward per channel and batch) and ``fortify.cut_redund_batches``
+        for ``redundancy`` (the removal order of ``layer``'s group only, one forward per batch). They are made strictly
         positive, so the cut lands on the width the size preview (an L1 dry run) promised, and bound by module name,
         so the backup copy ``prune_current_model`` restores after a failed structural edit reads them too. One line
         says what was scored and how long it took. A loader that cannot give the batches asked for is refused.
         """
         import src.group_sensitivity as group_sensitivity
-        count = fortify.cut_calib_batches() if mode == "taylor" else fortify.cut_measured_batches()
-        key = "SPECTRA_CUT_CALIB_BATCHES" if mode == "taylor" else "SPECTRA_CUT_MEASURED_BATCHES"
+        count, key = fortify.cut_data_batches(mode)
         if self.train_loader is None:
             raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode} scores channels on train batches and this environment "
                              f"has no train loader; the cut is refused rather than ranked by L1")

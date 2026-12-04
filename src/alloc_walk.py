@@ -509,15 +509,16 @@ def _model_stats(model):
 
 def cut_scores(model, plan, mode):
     """
-    ``{module name: score}`` of the data criterion ``mode`` (``taylor`` or ``measured``) for ``model``, the origin a
-    ``cut_to`` copies, on the first ``fortify.cut_calib_batches()`` (``taylor``) or ``fortify.cut_measured_batches()``
-    (``measured``) of the bound calibration batches (``pruning.data_scores``).
+    ``{module name: score}`` of the data criterion ``mode`` (``taylor``, ``measured`` or ``redundancy``) for ``model``,
+    the origin a ``cut_to`` copies, on the first ``fortify.cut_calib_batches()`` (``taylor``),
+    ``fortify.cut_measured_batches()`` (``measured``) or ``fortify.cut_redund_batches()`` (``redundancy``) of the bound
+    calibration batches (``pruning.data_scores``).
 
     Computed once per origin and kept: the key is the mode, the batch count, the batches' content and the model's
     content (``_model_stats``), not its id. So every ``cut_to`` of a bisection reads the same scores, a deep copy of
     the origin reads them too, and a model whose weights or shapes differ in anything (another network, the same one
     after a fine-tune or a cut) or other batches get their own; one origin is kept at a time. ``taylor`` scores every
-    layer in one pass. ``measured`` scores the groups of ``plan`` (``[(group, row)]`` of ``model``) and, at a later
+    layer in one pass. ``measured`` and ``redundancy`` score the groups of ``plan`` (``[(group, row)]`` of ``model``) and, at a later
     call, any planned row not measured yet; a row whose group could not be measured is remembered, ranks by L1 and is
     named in the WARNING of the line ``pruning.data_scores`` prints. One line is printed per computation. With no
     batches bound, or fewer than the count asked, it raises ValueError: a data criterion is never replaced by L1
@@ -527,10 +528,9 @@ def cut_scores(model, plan, mode):
     if not batches:
         raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode} ranks channels on calibration train batches and none are "
                          f"bound (alloc_walk.bind_cut_calibration); the cut is refused rather than ranked by L1")
-    count = fortify.cut_calib_batches() if mode == "taylor" else fortify.cut_measured_batches()
+    count, count_key = fortify.cut_data_batches(mode)
     if len(batches) < count:
-        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: "
-                         f"{'SPECTRA_CUT_CALIB_BATCHES' if mode == 'taylor' else 'SPECTRA_CUT_MEASURED_BATCHES'}="
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: {count_key}="
                          f"{count} but only {len(batches)} calibration batches are bound")
     structure, stats = _model_stats(model)
     key = (mode, count, _CUT_CALIBRATION["token"][:count], structure)
@@ -559,11 +559,11 @@ def cut_scores(model, plan, mode):
 
 def _bind_cut_row(mwr, row, mode, scores):
     """Bind the origin's name-keyed ``scores`` to the layers the copy ``mwr`` holds now, before its cut of ``row``. The
-    row's own layer must then hold a score (unless ``measured`` could not measure its group, which was logged): a
+    row's own layer must then hold a score (unless ``measured`` or ``redundancy`` could not score its group, which was logged): a
     missing one would be ranked by L1 without a word, so it raises instead."""
     pruning.bind_scores_by_name(mwr.model, mode, scores)
     layer = mwr.all_layers[mwr.row_to_main_layer[row]]
-    unmeasured = mode == "measured" and _CUT_SCORES["rows"].get(row) is False
+    unmeasured = mode in pruning.GROUPED_MODES and _CUT_SCORES["rows"].get(row) is False
     if not unmeasured and not pruning.has_bound_score(layer, mode):
         raise ValueError(f"SPECTRA_CUT_IMPORTANCE={mode}: no {mode} score is bound for the layer of row {row} "
                          f"({type(layer).__name__}, {pruning.layer_width(layer)} wide); the cut is refused rather "

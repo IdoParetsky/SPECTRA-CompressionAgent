@@ -289,7 +289,7 @@ def test_the_reader_accepts_the_two_data_criteria(monkeypatch):
         monkeypatch.setenv(FLAG, raw)
         with pytest.raises(ValueError):
             fortify.cut_importance()
-    assert pruning.DATA_MODES == ("taylor", "measured") and "measured" in pruning.IMPORTANCE_MODES
+    assert pruning.DATA_MODES == ("taylor", "measured", "redundancy") and "measured" in pruning.IMPORTANCE_MODES
     assert pruning.normalize_importance_mode("Measured") == "measured"
     assert pruning.normalize_importance_mode("bogus") == "l1"          # the lenient reader is unchanged
     monkeypatch.setenv("SPECTRA_CUT_RANK", "taylor")                   # the walk's own ranking flag: as it was
