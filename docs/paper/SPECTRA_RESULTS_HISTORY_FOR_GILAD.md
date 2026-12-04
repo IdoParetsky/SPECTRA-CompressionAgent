@@ -18,6 +18,7 @@
    - a 100-epoch recovery erases most allocation differences (§367, §368, §372, §398);
    - cheap training rewards misrank plans at deep budgets (§375);
    - the room above the best rule is small and network-specific: a per-network choice beats a family-keyed rule by only +0.20 (§488).
+   - which filters survive matters (random filters lose 0.68 to L1 at the strongest rule's widths), but no existing criterion beats L1 (§496, 4 Dec).
 6. **Transfer program, 15 to 30 November**, on CIFAR-100 networks chosen because room exists:
    - the broad-catalog FLOPs agent is level with the rule fixed in advance (§440);
    - an agent that blends four rules ties the strongest one by choosing it (§441);
@@ -399,6 +400,7 @@ The final agent's retrain (C2-RT: rarF's measurement, the upgraded learner, a re
 | DRUN: GPU speed at equal FLOPs (RTX 4090, fp32, eager PyTorch, 22 groups of 11 small CIFAR networks) | depth's speed-up over the original ÷ rarF's | 1.267× [1.192, 1.339] at batch 256; 1.327× [1.290, 1.364] at batch 1 | | | FASTER, FASTER | §493 |
 | WREG: the learner on a planted reward (diagnostic) | noise-free runs; a weighted-regression update | 0.02 to 0.03 closer without noise; weighted regression ends 1.35× and 1.36× further | | | BOTH (residual line), CAPACITY-BOUND (blending line); WREG-WORSE; closed | §494 |
 | DLIT (4 Dec): depth at Table 1's own cells | depth − Table 1's rule, 5 seeds | −0.43, −1.74, −1.70 on DepGraph's ResNet-56; −0.07, −0.37 on ResNet-110 (Section 5.3) | | | DEPTH-BEHIND ×4, LEVEL ×1 | §495 |
+| FILT (4 Dec): which filters are cut, at the strongest rule's widths (six networks never used, FLOPs 0.20 and 0.45, two seeds) | the best of L1, L2, FPGM, BN scale and random per network, picked on val, − L1; beside, random − L1 | +0.16 [+0.02, +0.33]; random −0.68 [−1.29, −0.12] | random −0.59 | random −0.63 | OPEN; CHOICE-MATTERS (beside) | §496 |
 
 **Where the depth gain sits.**
 - **By budget** (§492): +1.77 [+0.50, +3.24] at FLOPs 0.20; +0.27 at 0.45, with an interval that crosses zero.
@@ -659,7 +661,7 @@ As the records state them, with no new recommendation.
 1. **DLIT is ledgered** as §495 (read 4 Dec 08:58 IST).
 2. **Depth needs a width condition.** Thin residual networks gain (§492); standard-width ones lose, at Table 1's points and on the agent's training networks (§495).
    - The overview's Section 0 names the next room screens: a width-conditioned rule, or a per-network choice from measurements taken during pruning (the accuracy after each block removal, with batch-norm statistics re-estimated).
-   - Neither is registered.
+   - The width-conditioned rule was registered on 4 Dec at 16:31 IST (queue row WCOND): blocks are removed only where the first residual stage has at most 10 channels, a threshold fitted on the agent's training networks on val alone; its confirmation on 24 networks never used is running.
 3. **How to state the contribution** (overview Section 0). The two candidates:
    - "The frozen agent learns, from data, which rule fits which network, including when to remove blocks, and transfers it."
    - "The agent beats every rule." No registered call supports this one.
@@ -670,6 +672,7 @@ As the records state them, with no new recommendation.
    - After §481 its agent arm stays the final agent of record (Ido's decision, D7-3).
    - The row records no sealed cell as submitted.
 7. **The T1 study's params side (t1p) has no ledger section.** T2's params folds never started.
+8. **The filter level (Gilad, 4 Dec).** FILT is ledgered as §496: the choice of filters matters (random filters lose 0.68 to L1), but no existing criterion beats L1 (OPEN). Registered the same afternoon and running: FSHORT, the same criteria at 1 and 5 recovery epochs (where the literature finds that selection matters most), and LATADD, whether a per-layer latency table predicts the measured GPU latency of a whole pruned network. Data-driven selectors (Taylor scores on training batches, and a measured per-channel cost) are in development behind the same default-off flag.
 8. **Not ledgered:** STAGED, P4 and UNTRAINED (DLIT and the training-network width split are in §495).
 9. **The paper.** Every table is PRELIM. The paper skeleton still lists the final five-seed Table 2 (§405, §406, §413, §416), the Pareto panels and the coverage map.
 10. **The direction from the 4 December meeting** (overview Section 0, item 8). Restore the filter-level ("trees") view next to today's layer-level ("forest") view:

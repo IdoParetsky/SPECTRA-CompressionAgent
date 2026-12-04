@@ -372,6 +372,16 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | DGATE | Gate depth on the val change measured right after the cut | Avoid depth's losses | Worse than the block-type rule (−0.468, reported) (§489) | Rejected |
 | DLIT | Half the cut as blocks at Table 1's published points | Does depth help at the literature points? | Behind at all three points on DepGraph's ResNet-56: −0.43 (val −0.36, 10k −0.40), −1.74 (−1.67, −1.70), −1.70 (−1.44, −1.57). ResNet-110: level at FLOPs 0.48 (−0.07), behind at 0.40 (−0.37) (queue row DLIT, 4 Dec; §495) | A thin-network effect |
 
+### 4.7 The filter level (4 December, after the meeting)
+
+| Study (codename) | What changed | Why | Result | Status |
+|---|---|---|---|---|
+| FILT | `SPECTRA_CUT_IMPORTANCE=<l2, fpgm, bn_scale, random>` (commit 0ec5336, `tree_v48`): every cut of an evaluation ranks a group's channels by that criterion instead of L1; the strongest rule's widths unchanged | Does which filters are cut matter after the 100-epoch recovery? | Random −0.68 against L1 (CHOICE-MATTERS); the best criterion per network, picked on val, +0.16 [+0.02, +0.33] (OPEN) (§496) | L1 kept |
+| FSHORT | The same criteria with the final fine-tune cut to 1 or 5 epochs (`SPECTRA_EVAL_FINAL_FT_EPOCHS`, no new code) | Does selection matter more when recovery is short? | Running | Registered 4 Dec |
+| WCOND | Depth only where the first residual stage has at most 10 channels (fitted on val on the training networks), on 24 networks never used | The width condition §495 asked for | Running | Registered 4 Dec |
+| LATADD | A standalone GPU timing script: per-layer latency tables against measured whole-network latency | Is a latency table rule exact on our GPU, or is there room for a learned latency model? | Running | Registered 4 Dec |
+| Data-driven selectors | `SPECTRA_CUT_IMPORTANCE=taylor` (bound on training batches) and `measured` (the loss increase when one group channel is zeroed), behind the same flag | Gilad's filter-level direction: selectors that read data, not only weights | In development | Not registered |
+
 ---
 
 ## 5. Directions examined: adopted, rejected, open
@@ -382,7 +392,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | A small trainable Transformer over per-layer tokens, instead of a frozen BERT | Adopted (11 Aug) | §11, §16, §344 |
 | Layer summaries instead of per-filter vectors in the state | Adopted (11 Aug), never tested against the alternative | Section 3 |
 | Keep the surviving filters and fine-tune the whole network, instead of NEON's layer replacement | Adopted | §156, §163, §176–§187 |
-| The L1 group vote for which filters survive | Adopted | §188, §191, §192, §219, §398 |
+| The L1 group vote for which filters survive | Adopted; no existing criterion beats it at the strongest rule's widths (§496) | §188, §191, §192, §219, §398, §496 |
 | One plan per network (contextual bandit), instead of a step-by-step walk | Adopted (9 Oct) | §331, §341 |
 | The group sensitivity in the state | Adopted (4 Oct) | §344 |
 | An exact-budget decoder, with no size term in the reward | Adopted (9 Oct) | Section 2.7 |
@@ -440,6 +450,7 @@ The 4 December direction (overview, Section 0, point 8) names three elements: st
 **Measured facts that bear on a redesign.**
 - **After the 100-epoch recovery, at moderate budgets, the choice of filters barely matters.** At the agent's widths L1 channels beat random ones by +0.13 and +0.23 (§398); a learned ranking did not recover better than L1 (§192, §219). Even allocation matters little there: at the field's standard points the rules beat the even cut by only +0.01 to +0.60 (§408).
 - **Before recovery, and at deep cuts, it matters.** S0 found large differences with no fine-tune (§188, re-read in §191); at keep 0.35 random channels lost 2.09 to L1 even after 40 epochs (§219). The agent's training reward is read in this regime.
+- **At the strongest rule's widths, on networks never used, the choice matters but L1 is hard to beat** (§496, 4 Dec). Random filters lose 0.68 [−1.29, −0.12] to L1 (val −0.59, 10k −0.63); L2 is level (+0.13), FPGM a little below (−0.15) and BN scale as bad as random (−0.68). The best of the five per network, picked on val, gains +0.16 [+0.02, +0.33] (OPEN). The flag behind it, `SPECTRA_CUT_IMPORTANCE` (commit 0ec5336, default off), is the first filter-level change to the cut at evaluation.
 - **In today's representation the measured sensitivity carries the allocation**; the other features add little (§344, §422, §426).
 - **Room above the strongest rule** is concentrated on thin networks, at deep budgets and on CIFAR-100 (§436, §437, §492).
 - **No ledger section has compared a filter-level state or action with the current one.**
