@@ -18,7 +18,7 @@
    - a 100-epoch recovery erases most allocation differences (§367, §368, §372, §398);
    - cheap training rewards misrank plans at deep budgets (§375);
    - the room above the best rule is small and network-specific: a per-network choice beats a family-keyed rule by only +0.20 (§488).
-   - which filters survive matters (random filters lose 0.68 to L1 at the strongest rule's widths), but no existing criterion beats L1 (§496, 4 Dec).
+   - which filters survive matters (random filters lose 0.68 to L1 at the strongest rule's widths), but no existing criterion beats L1 after the full recovery (§496, 4 Dec); with a short recovery it does (§499: after 5 epochs FPGM beats L1 by +0.57, random loses 3.10).
 6. **Transfer program, 15 to 30 November**, on CIFAR-100 networks chosen because room exists:
    - the broad-catalog FLOPs agent is level with the rule fixed in advance (§440);
    - an agent that blends four rules ties the strongest one by choosing it (§441);
@@ -402,6 +402,7 @@ The final agent's retrain (C2-RT: rarF's measurement, the upgraded learner, a re
 | DLIT (4 Dec): depth at Table 1's own cells | depth − Table 1's rule, 5 seeds | −0.43, −1.74, −1.70 on DepGraph's ResNet-56; −0.07, −0.37 on ResNet-110 (Section 5.3) | | | DEPTH-BEHIND ×4, LEVEL ×1 | §495 |
 | FILT (4 Dec): which filters are cut, at the strongest rule's widths (six networks never used, FLOPs 0.20 and 0.45, two seeds) | the best of L1, L2, FPGM, BN scale and random per network, picked on val, − L1; beside, random − L1 | +0.16 [+0.02, +0.33]; random −0.68 [−1.29, −0.12] | random −0.59 | random −0.63 | OPEN; CHOICE-MATTERS (beside) | §496 |
 | LATADD (4 Dec): per-layer latency tables against measured GPU latency (six networks, 32 pruned versions each, RTX 4090) | share of equal-FLOPs pairs put in the wrong speed order | table 0–7 % in 11 of 12 cells; FLOPs 42–67 % | | | MIXED (timing, no accuracy) | §497 |
+| FSHORT (4 Dec): which filters are cut, with the final fine-tune cut to 1 or 5 epochs (same networks and widths, one seed) | best known criterion per network, picked on val, − L1 | +5.91 [+3.95, +8.25] (1 epoch); +0.63 [+0.43, +0.82] (5 epochs; FPGM alone +0.57 [+0.33, +0.81]) | FPGM +1.74 / +0.32 | FPGM +1.80 / +0.45 | FILTER-ROOM at both | §499 |
 | WCOND (4 Dec): depth only where the first stage has at most 10 channels, 24 thin-res-net networks never used | depth − rule, seed 47 | no call (the rule cannot reach FLOPs 0.20 on 3-channel networks); beside +1.37 [+0.46, +2.41] at widths 3–9, +0.24 [−0.16, +0.67] at 11–15 | +1.53 / +0.15 | +1.45 / +0.19 | NO CALL | §498 |
 
 **Where the depth gain sits.**
@@ -674,7 +675,7 @@ As the records state them, with no new recommendation.
    - After §481 its agent arm stays the final agent of record (Ido's decision, D7-3).
    - The row records no sealed cell as submitted.
 7. **The T1 study's params side (t1p) has no ledger section.** T2's params folds never started.
-8. **The filter level (Gilad, 4 Dec).** FILT is ledgered as §496: the choice of filters matters (random filters lose 0.68 to L1), but no existing criterion beats L1 (OPEN). Registered the same afternoon: FSHORT (running), the same criteria at 1 and 5 recovery epochs (where the literature finds that selection matters most), and LATADD, whether a per-layer latency table predicts the measured GPU latency of a whole pruned network (read as §497: the table is near exact, FLOPs is not). Data-driven selectors (Taylor scores on training batches, and a measured per-channel cost) are built, tested and committed behind the same default-off flag (queue row FSEL); their cells follow FSHORT's read.
+8. **The filter level (Gilad, 4 Dec).** With a short recovery the choice of filters has room (§499, FILTER-ROOM at 1 and 5 epochs; at 5 epochs FPGM beats L1 by +0.57), so a filter-level selector's bar there is FPGM. The data-driven selectors (Taylor, the measured per-channel cost) are being read against FPGM at those lengths (queue row FSEL), with FPGM's lead replicated at a second seed. FILT is ledgered as §496: the choice of filters matters (random filters lose 0.68 to L1), but no existing criterion beats L1 (OPEN). Registered the same afternoon: FSHORT (running), the same criteria at 1 and 5 recovery epochs (where the literature finds that selection matters most), and LATADD, whether a per-layer latency table predicts the measured GPU latency of a whole pruned network (read as §497: the table is near exact, FLOPs is not). Data-driven selectors (Taylor scores on training batches, and a measured per-channel cost) are built, tested and committed behind the same default-off flag (queue row FSEL); their cells follow FSHORT's read.
 8. **Not ledgered:** STAGED, P4 and UNTRAINED (DLIT and the training-network width split are in §495).
 9. **The paper.** Every table is PRELIM. The paper skeleton still lists the final five-seed Table 2 (§405, §406, §413, §416), the Pareto panels and the coverage map.
 10. **The direction from the 4 December meeting** (overview Section 0, item 8). Restore the filter-level ("trees") view next to today's layer-level ("forest") view:
