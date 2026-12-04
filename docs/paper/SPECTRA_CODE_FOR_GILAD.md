@@ -377,10 +377,10 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Study (codename) | What changed | Why | Result | Status |
 |---|---|---|---|---|
 | FILT | `SPECTRA_CUT_IMPORTANCE=<l2, fpgm, bn_scale, random>` (commit 0ec5336, `tree_v48`): every cut of an evaluation ranks a group's channels by that criterion instead of L1; the strongest rule's widths unchanged | Does which filters are cut matter after the 100-epoch recovery? | Random −0.68 against L1 (CHOICE-MATTERS); the best criterion per network, picked on val, +0.16 [+0.02, +0.33] (OPEN) (§496) | L1 kept |
-| FSHORT | The same criteria with the final fine-tune cut to 1 or 5 epochs (`SPECTRA_EVAL_FINAL_FT_EPOCHS`, no new code) | Does selection matter more when recovery is short? | Running | Registered 4 Dec |
-| WCOND | Depth only where the first residual stage has at most 10 channels (fitted on val on the training networks), on 24 networks never used | The width condition §495 asked for | Running | Registered 4 Dec |
-| LATADD | A standalone GPU timing script: per-layer latency tables against measured whole-network latency | Is a latency table rule exact on our GPU, or is there room for a learned latency model? | Running | Registered 4 Dec |
-| Data-driven selectors | `SPECTRA_CUT_IMPORTANCE=taylor` (bound on training batches) and `measured` (the loss increase when one group channel is zeroed), behind the same flag | Gilad's filter-level direction: selectors that read data, not only weights | In development | Not registered |
+| WCOND | Depth only where the first residual stage has at most 10 channels (fitted on val on the training networks), on 24 networks never used | The width condition §495 asked for | No call: the rule alone cannot reach FLOPs 0.20 on 3-channel networks; beside, depth +1.37 at widths 3–9 and +0.24 at 11–15, and a confound with the checkpoint family (§498) | Open |
+| LATADD | A standalone GPU timing script: per-layer latency tables against measured whole-network latency | Is a latency table rule exact on our GPU, or is there room for a learned latency model? | The table orders equal-FLOPs networks correctly in 11 of 12 cells; FLOPs at chance (§497, MIXED) | No agent step on latency |
+| FSHORT | The same criteria with the final fine-tune cut to 1 or 5 epochs | Does selection matter more when recovery is short? | Yes: the best known criterion per network beats L1 by +5.91 (1 epoch) and +0.63 (5 epochs); at 5 epochs FPGM alone +0.57 (§499) | FPGM is the bar at short recovery |
+| FSEL | `SPECTRA_CUT_IMPORTANCE=taylor` (first-order scores on training batches) and `measured` (the loss rise when one group channel is zeroed where every layer reads it), commit e9df423, `tree_v49` | Gilad's filter-level direction: selectors that read data | Behind FPGM at 5 epochs (Taylor −2.19, measured −1.67) and below L1 (§500) | Kept as tools, default off |
 
 ---
 
