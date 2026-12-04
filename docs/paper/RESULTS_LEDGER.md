@@ -15176,4 +15176,40 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** Phase B, registered separately, is the selection-room screen: a measured per-channel cost with batch norm re-estimated, greedy removal, a short look-ahead, L1 with least-squares compensation of the next layer, Taylor, and a global ranking across layers, at FLOPs 0.20 at the same widths. CHOICE-MATTERS with OPEN says there is a real signal for a filter-level selector to learn (random is 0.68 below L1), but the known criteria sit within about ±0.15 of L1 on average. A learned selector has to beat L1 and the best of phase B; phase B's room decides whether training one is worth it. Short-recovery budgets (where §219 found the choice matters most) are the other place a filter-level agent can win.
 
-Next §497.
+---
+## 497. (LATADD: queue row LATADD, registered 4 Dec 16:47 IST (commit 3734307) before any LATADD script was on the cluster, under Ido's standing GO (efficiency is a paper highlight, 5 Nov); no change to src/; timing script `s4dec_latadd.py` e6a597bb (the first smoke, 25129490 on 78cb6bc7, failed before any timing on a missing StaticConf; fixed and stamped), job wrapper 6fc6bcce, reader `s4dec_latadd_read.py` 6a5c0f8b, stamped with the second smoke's gate and K = 32 before the full run (bffd4ba); full run 25129562 (RTX 4090, 31 min, COMPLETED 17:23 IST); read 17:24 IST; output `scratch_audit/s4dec_latadd_read_out.txt`, rows `s4dec_latadd_full.tsv`) — **On the RTX 4090, the latency of a pruned CIFAR network is close to additive over its layers, and not over its FLOPs. A per-layer latency table (every leaf module timed alone at its input shape, summed) orders stable pairs of equal-FLOPs networks correctly in 11 of 12 (network, batch) cells (disagreement 0.00-0.07; 0.15 on VGG-16-BN at batch 1, where the measurement's own noise floor is 0.37), with a fitted median error of 1-4 %. FLOPs orders the same pairs at chance (disagreement 0.42-0.67). By the registered bar the call is MIXED: 7 of 12 cells reach rho >= 0.95 with disagreement <= 0.10, one cell is inexact (VGG-16-BN at batch 1, rho 0.62).** Timing measurements, no accuracy.
+
+**Question.** The latency avenue set on 4 Dec (`docs/paper/lit/LIT_TRANSFORMER_EDGE_4DEC.md`) assumed that small networks on a GPU are launch-bound and that their latency does not add up layer by layer, so a latency-table knapsack (HALP-style, the strongest latency rule in the literature) would be inexact and an agent that sees the whole network would have room. Is the table inexact on our GPU?
+
+**Method (registered).** Six networks (ResNet-56 and ResNet-20 C10, chenyaofo; ResNet-56 x5 C100, thin; WRN-16-4 C100; MobileNetV2 x1.4 C10; VGG-16-BN C10), 32 pruned configurations each: FLOPs targets 0.20, 0.30, 0.45 and 0.60 in turn, random log-normal per-group keep weights with a global factor bisected to the target, and on residual networks every other configuration first removes a random 20 % or 40 % of the removable blocks; cut by the repo's own path (group_plan, cut_to with L1, remove_blocks). Measured: the whole network (eval, no grad, fp32, eager, cudnn.benchmark off), the median of 200 (batch 1) or 40 (batch 256) timed forwards, in two passes. Table: every leaf module the forward calls, timed alone at its recorded input shape (median of 60 or 15 calls, cached), summed.
+
+**The call (registered).** Per (network, batch) cell: rho, the Spearman correlation of the table with the measured latency; disagree, among stable pairs of equal FLOPs (within 5 %, both passes agreeing by more than 2 %), the fraction the table orders the other way. TABLE-EXACT if rho >= 0.95 and disagree <= 0.10 in at least 10 of the 12 cells; TABLE-INEXACT if rho < 0.80 or disagree >= 0.25 in at least 4; MIXED otherwise. **MIXED** (7 exact, 1 inexact).
+
+| Network | Batch | rho, table | Disagree, table (stable pairs) | Noise floor (pairs) | Fitted error | rho, FLOPs | Disagree, FLOPs | Measured ms |
+|---|---|---|---|---|---|---|---|---|
+| ResNet-56 C10 | 1 | 0.95 | 0.01 (92) | 0.01 | 0.01 | 0.04 | 0.49 | 3.62-5.89 |
+| ResNet-56 C10 | 256 | 0.91 | 0.00 (86) | 0.10 | 0.03 | 0.16 | 0.48 | 3.71-5.97 |
+| ResNet-56 x5 C100 | 1 | 0.99 | 0.00 (86) | 0.00 | 0.01 | 0.20 | 0.58 | 3.32-5.43 |
+| ResNet-56 x5 C100 | 256 | 0.95 | 0.03 (75) | 0.07 | 0.02 | 0.25 | 0.60 | 3.30-5.23 |
+| ResNet-20 C10 | 1 | 0.99 | 0.00 (94) | 0.02 | 0.01 | 0.17 | 0.66 | 1.48-2.16 |
+| ResNet-20 C10 | 256 | 0.95 | 0.03 (95) | 0.02 | 0.02 | 0.23 | 0.67 | 1.49-2.26 |
+| WRN-16-4 C100 | 1 | 0.98 | 0.00 (97) | 0.04 | 0.01 | 0.03 | 0.46 | 1.25-1.65 |
+| WRN-16-4 C100 | 256 | 0.98 | 0.07 (101) | 0.01 | 0.04 | 0.80 | 0.48 | 1.87-5.55 |
+| MobileNetV2 x1.4 C10 | 1 | 0.83 | 0.04 (81) | 0.17 | 0.02 | 0.15 | 0.42 | 3.26-4.58 |
+| MobileNetV2 x1.4 C10 | 256 | 0.98 | 0.04 (104) | 0.01 | 0.03 | 0.81 | 0.42 | 5.02-12.07 |
+| VGG-16-BN C10 | 1 | 0.62 | 0.15 (48) | 0.37 | 0.02 | −0.03 | 0.46 | 1.71-1.94 |
+| VGG-16-BN C10 | 256 | 0.99 | 0.01 (92) | 0.04 | 0.03 | 0.89 | 0.45 | 1.87-4.13 |
+
+**Reported beside.**
+- **Where rho falls below 0.95 the ordering still holds.** ResNet-56 C10 at batch 256 (0.91), MobileNetV2 at batch 1 (0.83) and VGG-16-BN at batch 1 (0.62) are the cells whose measured range is narrow against the run-to-run noise (VGG-16-BN at batch 1 spans 1.71-1.94 ms, and its two passes disagree on 37 % of equal-FLOPs pairs). Among stable pairs the table orders the networks correctly in 85-100 % of them.
+- **FLOPs is no guide to speed here.** At batch 1 the rank correlation of FLOPs with latency is −0.03 to 0.20 on all six networks; at equal FLOPs it picks the faster network about half the time (0.42-0.67 wrong). ResNet-56 runs at 3.3-6.0 ms whether it keeps 20 % or 60 % of the FLOPs: at batch 1, and for the CIFAR ResNets at batch 256 too, latency follows the number of layers run (blocks removed), as §493 found for depth.
+- **Params is no better** (rho −0.16 to 0.36 at batch 1).
+
+**Not supported by this section:**
+- any statement about CUDA graphs, TensorRT, fp16 or batch sizes other than 1 and 256 (eager fp32 only; under CUDA graphs launch costs shrink and the picture may change);
+- any accuracy statement;
+- larger networks or ImageNet resolution.
+
+**Next.** The registered next step was conditional on TABLE-INEXACT (an agent trained on measured latency), which did not occur. As measured here, the table is good enough that a latency rule (a knapsack over per-layer latencies, including block removal) is a strong baseline, and the agent's room on speed is in choosing the plan rather than in modelling latency. That room is a rule-against-agent question like the accuracy one, not a new edge. The finding that FLOPs misorders speed at equal FLOPs supports reporting measured latency beside FLOPs in the paper (§493, §395).
+
+Next §498.
