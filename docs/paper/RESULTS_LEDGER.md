@@ -15212,4 +15212,35 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** The registered next step was conditional on TABLE-INEXACT (an agent trained on measured latency), which did not occur. As measured here, the table is good enough that a latency rule (a knapsack over per-layer latencies, including block removal) is a strong baseline, and the agent's room on speed is in choosing the plan rather than in modelling latency. That room is a rule-against-agent question like the accuracy one, not a new edge. The finding that FLOPs misorders speed at equal FLOPs supports reporting measured latency beside FLOPs in the paper (§493, §395).
 
-Next §498.
+---
+## 498. (WCOND: queue row WCOND, registered 4 Dec 16:31 IST (commit 78361b6) before any WCOND script was on the cluster, under Ido's standing GO; no new code (tree_v47, §492's template route); submit `s4dec_wcond_submit.py` 23d48464 (wrapping §492's `s3dec_dconf_submit.py` 74e29b82), catalog 5997c1bb, reader `s4dec_wcond_read.py` 87ae8932, stamped before any job (821c169); gate PASS 16:37 (smoke 25129143 reproduces §492's 25088605 exactly; smoke 25129142 on the fresh ResNet-20 x7 C100 lands at FLOPs 0.197 with 3 blocks removed); 97 jobs 25129142-25129249, all COMPLETED by 18:51 IST with no preemption; read 18:51; output `scratch_audit/s4dec_wcond_read_out.txt`) — **NO CALL: 92 of 96 cells read. The strongest rule alone cannot reach FLOPs 0.20 on the four networks with 3-channel first stages (its width floor of 2 channels per group stops at FLOPs x0.238, params x0.098 on ResNet-20 x3 C100), so those four rule cells have no FLOPs 0.20 row, and the registered reader makes no call on an incomplete set. Removing blocks reaches FLOPs 0.20 on all four. Beside, no call: on the thin side (widths 3, 7 and 9, 20 read groups), removing half the cut as blocks beats the rule by TEST 5k +1.37 [+0.46, +2.41] (val +1.53, 10k +1.45; 15 of 20 positive). On the other side (widths 11, 13 and 15, all 24 groups), it is +0.24 [−0.16, +0.67] (val +0.15, 10k +0.19; 13 of 24 positive), which would have read OPEN, not THRESHOLD-HOLDS. REPRO-EXACT.** PRELIM.
+
+**Question.** §495 found the depth rule behind Table 1's rule on standard-width networks, and §492's tables split by width. Does a depth rule that removes blocks only when the first residual stage has at most 10 channels (threshold fitted on §492's training table, val alone) beat the strongest rule on thin networks never used, and miss nothing on wider ones?
+
+**Method (registered).** 24 thin-res-net networks never used: ResNet-20 and ResNet-56 at first-stage widths 3, 7 and 9 (thin side) and 11, 13 and 15 (other side), CIFAR-10 and CIFAR-100. Each at FLOPs 0.20 and 0.45, seed 47, two arms by §492's template route on tree_v47: the rule alone (rarF, r47) and share 0.50 shallowest first (d50S47). G2 recovery of 100 epochs, RTX 4090. Calls on §449's thresholds, 95 % bootstrap over networks: C1 thin side (DW − rarF = d50S47 − r47), AHEAD / LEVEL / BEHIND; C2 other side (d50S47 − r47), THRESHOLD-HOLDS / OPEN / MISSES-GAIN. No call unless every cell is read and the reproduction is exact.
+
+**Why no call.** On ResNet-20 x3 and ResNet-56 x3 (CIFAR-10 and CIFAR-100), the rule's plan at FLOPs 0.20 keeps x0.238 of the FLOPs (target x0.18, the walk target less 0.02) with every group at its floor of 2 channels; the walk holds there (`floor_hold`, params x0.098 on ResNet-20 x3 C100), no `size_flop0.20` point exists, and the reader finds no row. The jobs completed normally. The registered rule (no call unless complete) is kept; it is not changed after the read.
+
+**Reported beside (no call; from the reader's own per-group table, bootstrap over networks with the groups each network has, 10,000 draws, seed 0).**
+
+| Side | Groups read | Share 0.50 minus the rule, TEST 5k [95 %] | val | 10k | Positive |
+|---|---|---|---|---|---|
+| Thin (widths 3, 7, 9) | 20 of 24 | **+1.37** [+0.46, +2.41] | +1.53 | +1.45 | 15 of 20 |
+| Thin, FLOPs 0.45 only | 12 of 12 | +1.36 [+0.20, +2.73] | | | |
+| Thin, FLOPs 0.20 (widths 7, 9) | 8 of 8 | +1.39 [+0.24, +2.44] | | | |
+| Other (widths 11, 13, 15) | 24 of 24 | +0.24 [−0.16, +0.67] | +0.15 | +0.19 | 13 of 24 |
+| All 24 networks (depth everywhere) | 44 | +0.75 [+0.27, +1.32] | | | |
+
+- **By width** (TEST 5k, at FLOPs 0.20 / 0.45): 3: − / +2.96; 7: +1.59 / +0.63; 9: +1.18 / +0.48; 11: +0.08 / +0.38; 13: +0.18 / +0.31; 15: +0.56 / −0.09. The gain shrinks with width and stays small but mostly positive up to 15 channels in this family.
+- **Reach.** At FLOPs 0.20 on the 3-channel networks only the depth arm lands (FLOPs 0.197-0.200); the width-only rule cannot go below x0.238. Removing blocks extends the budgets a thin network can reach.
+- **Params kept.** At equal FLOPs the depth arm keeps more parameters (0.302 against 0.261 at FLOPs 0.20; 0.622 against 0.551 at 0.45), as in §495.
+- **A confound with the checkpoints' family [H].** Every thin network so far, and every network on WCOND's other side, is from the thin-res-net family; the standard 16-channel networks that lost are chenyaofo's and Table 1's published-point checkpoints. In §492's training table at the same width of 16 channels (one seed each, beside): at FLOPs 0.20, share 0.50 minus the rule is TEST 5k −0.08 (val +0.23) on the four thin-res-net networks and −1.85 (val −1.97) on the six chenyaofo networks; at 0.45 both are near level (−0.11 and −0.27). Thin-res-net networks do lose at 12 channels (ResNet-56 x12 C10, val −4.62 at FLOPs 0.20 in the training table; ResNet-20 x12 C10, TEST 5k −1.24 in §492). So part of what §492, §495 and this section call a width effect may be a property of the thin-res-net checkpoints, whose recipe records unusually high accuracy for their size in their file names (ResNet-56 x15 C10: 97.01).
+
+**Not supported by this section:**
+- the width-conditioned rule as confirmed (no call);
+- a width threshold at 10 (the other side's +0.24 interval reaches +0.67);
+- width as the cause of the depth gain, apart from the checkpoint family.
+
+**Next.** The open question is now which property of a network predicts the depth gain: width, the checkpoint's recipe, or something both carry. Fresh standard-recipe networks never used exist only at standard width (akamaster's and another source's ResNet-20 to -56 CIFAR-10). A clean test needs thin networks trained with a standard recipe, or thin-res-net networks at width 16 against standard ones in a registered design; neither is registered. Until then the draft states the depth gain for the thin-res-net family and thin widths, with the confound named.
+
+Next §499.

@@ -1,6 +1,6 @@
 # SPECTRA paper skeleton: outline, table and figure map
 
-Rewritten 15 Nov 2026 against the draft as of ledger §438; updated for §439 the same day; table map kept current with the ledger through §497 (4 Dec). It replaces the 7 Oct skeleton, which was written for the walk-agent era. Working title, as on the draft: **SPECTRA: Multi-Objective Structured Pruning of Convolutional Neural Networks Using Deep Reinforcement Learning**. Numbers live in [RESULTS_LEDGER.md](RESULTS_LEDGER.md), the prose in [SPECTRA_draft.md](SPECTRA_draft.md), and registrations in [SITTING_GPU_QUEUE.md](../SITTING_GPU_QUEUE.md). See §6 for how to use this file.
+Rewritten 15 Nov 2026 against the draft as of ledger §438; updated for §439 the same day; table map kept current with the ledger through §498 (4 Dec). It replaces the 7 Oct skeleton, which was written for the walk-agent era. Working title, as on the draft: **SPECTRA: Multi-Objective Structured Pruning of Convolutional Neural Networks Using Deep Reinforcement Learning**. Numbers live in [RESULTS_LEDGER.md](RESULTS_LEDGER.md), the prose in [SPECTRA_draft.md](SPECTRA_draft.md), and registrations in [SITTING_GPU_QUEUE.md](../SITTING_GPU_QUEUE.md). See §6 for how to use this file.
 
 ## 1. The claim
 
