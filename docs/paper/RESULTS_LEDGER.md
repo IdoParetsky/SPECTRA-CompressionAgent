@@ -15307,4 +15307,33 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** The bar for a filter-level selector at short recovery is FPGM, about +0.5 above L1 at 5 epochs over two seeds. Scoring channels one at a time, from weights (L1, L2, BN scale) or from data (Taylor, the measured cost), does not reach it; the one criterion that does is about redundancy among a layer's filters. A filter-level agent should therefore see a layer's filters together (attention over filter tokens) and decide which set to keep, not score each filter alone. Its first screen would be a rule that chooses survivors by joint redundancy with a data check (greedy removal of the most redundant filter, re-measured), registered separately.
 
-Next §501.
+---
+## 501. (RSEL: queue row RSEL, registered 4 Dec 21:06 IST (commit 1af6296) before any RSEL code, under Ido's standing GO and Gilad's filter-level direction; code commit 30bed05 (SPECTRA_CUT_IMPORTANCE=redundancy, default off; built by the implementer from science's spec, reviewed by science, the reader fixed by science before any GPU job; tree_v50; tests 23, 39, 17, 16, 31 + 4 skipped, 26 and 14 passed on partition cpu), stamped with amendment 1 at 21:22 (3c1d571); submit `s4dec_rsel_submit.py` ed5102a9, reader `s4dec_rsel_read.py` d59a1221, stamped 21:23 (c692c10); gate PASS 21:33 (1479f33); 37 jobs 25132931-25133055, all COMPLETED by 21:58 IST with no preemption; read 21:59; output `scratch_audit/s4dec_rsel_read_out.txt`) — **A selector that reads data and models redundancy also loses to FPGM. Removing first the channel that the group's other channels predict best (greedy elimination on the activations the next layer reads) is below FPGM at 5 epochs by TEST 5k −1.62 [−3.14, −0.46] over seeds 47 and 48 (val −1.66 [−3.40, −0.42], 10k −1.64; 4 of 24 groups above): SELECTOR-BEHIND. It is below L1 too (−1.07 [−2.11, −0.17]). REPRO-EXACT.** PRELIM.
+
+**Question.** §500 found that selectors scoring each channel alone from data (Taylor, the measured loss rise) lose to FPGM at short recovery, and suggested that what FPGM captures is redundancy among a layer's filters. Does a data-driven, joint redundancy criterion beat FPGM?
+
+**Method (registered).** SPECTRA_CUT_IMPORTANCE=redundancy (code 30bed05): per coupled group, the activations its first full-width Conv2d reader takes as input, on 2 calibration TRAIN batches (at most 4,096 positions each), centred, with a ridge of 1e-3 of the mean variance; greedy backward elimination removes, one at a time, the channel with the smallest conditional variance given the channels still kept, and a channel's score is its removal position. §492's rarF cells on FILT's six networks at FLOPs 0.20 and 0.45, tree_v50: seed 47 at 1 and 5 epochs and seed 48 at 5 epochs (36 cells), against FSHORT's (seed 47) and FSEL's (seed 48) FPGM and L1 cells, paired. Reproduction: FSHORT's L1 cell re-run on tree_v50 equals 25129352 (TEST 0.253800, val 0.272400). All 108 cells read landed at their L1 cell's params and FLOPs. On MobileNetV2 x1.4, the last 1x1 group (read only by the classifier) ranks by L1, logged. Call: redundancy − FPGM at 5 epochs over both seeds (24 groups; bootstrap over networks).
+
+| Contrast (5 epochs unless named) | TEST 5k [95 %] | val | 10k |
+|---|---|---|---|
+| **Redundancy − FPGM, seeds 47 and 48 (the call)** | **−1.62** [−3.14, −0.46] | −1.66 | −1.64 |
+| Redundancy − FPGM, seed 47 | −2.09 [−4.07, −0.78] | −1.72 | |
+| Redundancy − FPGM, seed 48 | −1.14 [−2.31, −0.02] | −1.60 | |
+| Redundancy − FPGM, 1 epoch, seed 47 | −0.74 [−3.61, +2.48] | −1.01 | |
+| Redundancy − L1, seeds 47 and 48 | −1.07 [−2.11, −0.17] | −1.17 | |
+| Redundancy − L1, 1 epoch, seed 47 | +1.12 [−2.70, +4.80] | +0.73 | |
+| FPGM − L1, seeds 47 and 48 (beside) | +0.54 [+0.19, +1.01] | +0.49 | |
+
+**Reported beside.**
+- **The largest losses are on ResNet-56 x14 at FLOPs 0.20** (−11.68 and −5.16 against FPGM at seeds 47 and 48) and ResNet-20 x12 at 0.20 (−3.10, −4.76); it is above FPGM only on ResNet-56 x5 at 0.20 (+0.32, +1.54), ResNet-32 at 0.20 at seed 48 (+0.20) and MobileNetV2 at 0.45 at seed 48 (+0.46).
+- **FPGM's lead over L1 at 5 epochs, pooled over both seeds** (FSHORT's and FSEL's cells): +0.54 [+0.19, +1.01], val +0.49 (beside; §500's replication call alone read OPEN).
+- **Three data selectors, one verdict.** At 5 epochs Taylor (−2.19), the measured per-channel cost (−1.67) and activation redundancy (−1.62) are all behind FPGM, and all below L1. Every data criterion we tried picks worse survivors than two weight criteria, FPGM and L1, after a short recovery [inference].
+- **Why [H].** The redundancy score is not scale-free: a channel with low variance has a low conditional variance and goes early whatever its role, and a strong channel that the others partly predict can go before a weak independent one. The removed channels' contribution is not compensated in the readers' weights, so 5 epochs must relearn it. FPGM works in weight space on the filters' geometry, which the short fine-tune starts from.
+
+**Not supported by this section:**
+- a scale-free (normalised) or compensated redundancy criterion, greedy removal with re-measurement after each cut, or a learned selector (none was run);
+- any 100-epoch statement (§496).
+
+**Next.** At short recovery the bar for choosing filters is FPGM, about +0.5 above L1 over two seeds, and five other criteria, two on weights (L2, BN scale) and three on data, do not reach it. A learned filter-level selector would have to beat FPGM in a regime where every hand-made data signal we tried made things worse. The filter level's demonstrated value so far is that the choice matters when recovery is short and that a fixed redundancy criterion captures it, not that per-filter decisions from data beat the rule. Further selector screens wait for Gilad's reading of the 4 Dec documents.
+
+Next §502.
