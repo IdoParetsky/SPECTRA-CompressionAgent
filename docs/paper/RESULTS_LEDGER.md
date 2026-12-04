@@ -15243,4 +15243,39 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** The open question is now which property of a network predicts the depth gain: width, the checkpoint's recipe, or something both carry. Fresh standard-recipe networks never used exist only at standard width (akamaster's and another source's ResNet-20 to -56 CIFAR-10). A clean test needs thin networks trained with a standard recipe, or thin-res-net networks at width 16 against standard ones in a registered design; neither is registered. Until then the draft states the depth gain for the thin-res-net family and thin widths, with the confound named.
 
-Next §499.
+---
+## 499. (FSHORT: queue row FSHORT, registered 4 Dec 16:36 IST (commit dc093a4) before any FSHORT script or job, under Ido's standing GO and Gilad's filter-level direction; no new code (tree_v48; SPECTRA_EVAL_FINAL_FT_EPOCHS); submit `s4dec_fshort_submit.py` 58d75976, reader `s4dec_fshort_read.py` 382a318e, stamped before any job (d62c710); gate PASS 17:07 (4f008b8); 120 jobs 25129269-25129442, all COMPLETED by 19:54 IST with no preemption; read 19:54; output `scratch_audit/s4dec_fshort_read_out.txt`) — **With a short recovery, which filters are cut matters much more, and the known criteria leave room above L1. Picking the best of L1, random, FPGM, L2 and BN scale per network on val beats L1 by TEST 5k +5.91 [+3.95, +8.25] after 1 epoch and +0.63 [+0.43, +0.82] after 5 epochs: FILTER-ROOM at both lengths (one seed; six networks never used, FLOPs 0.20 and 0.45). At 5 epochs one fixed criterion carries most of it: FPGM − L1 +0.57 [+0.33, +0.81] (val +0.32, 10k +0.45). Random − L1 is −4.91 (1 epoch), −3.10 [−4.83, −1.38] (5 epochs) and −0.69 (100 epochs, beside).** PRELIM.
+
+**Question.** §496 found the choice of filters matters after the 100-epoch recovery but no known criterion beats L1. The literature puts the room for selection where recovery is short. Does it, on our pipeline?
+
+**Method (registered).** §492's recorded rarF cells at seed 47 on FILT's six held-out networks (ResNet-56 x5 C100, ResNet-56 x14 C100, ResNet-32 C100, ResNet-20 x12 C10, WRN-16-4 C100, MobileNetV2 x1.4 C10) at FLOPs 0.20 and 0.45, re-run on tree_v48 with SPECTRA_EVAL_FINAL_FT_EPOCHS 1 or 5 (the same recipe, SGD lr 0.1 cosine to 0, for that many epochs) and SPECTRA_CUT_IMPORTANCE unset (L1) or random, fpgm, l2 or bn_scale: 120 cells. All 180 cells read (with the 100-epoch block beside) landed at their L1 cell's params and FLOPs. Call per length: the criterion with the best val per group (L1 included); its TEST 5k minus L1's; FILTER-ROOM if the mean over 12 groups is at least +0.30 with the 95 % bootstrap interval over networks above 0.
+
+| Recovery | L1's own TEST 5k change (mean of 12 groups) | Room: picked on val − L1, TEST 5k [95 %] | Picks | Call |
+|---|---|---|---|---|
+| 1 epoch | −37.62 | **+5.91** [+3.95, +8.25] | L2 4, FPGM 3, random 2, BN scale 2, L1 1 | **FILTER-ROOM** |
+| 5 epochs | −11.89 | **+0.63** [+0.43, +0.82] | FPGM 6, L2 4, random 1, L1 1 | **FILTER-ROOM** |
+| 100 epochs (beside: FILT's seed-47 cells) | −5.74 | +0.02 [−0.34, +0.36] | L1 8, L2 2, random 2 | — |
+
+**Each criterion minus L1, pooled over the 12 groups** (TEST 5k [95 % over networks]; val; 10k; beside, no call):
+
+| Criterion | 1 epoch | 5 epochs | 100 epochs (seed 47) |
+|---|---|---|---|
+| Random | −4.91 [−14.04, +1.00]; −5.03; −4.97 | −3.10 [−4.83, −1.38]; −3.11; −3.11 | −0.69 [−1.44, −0.03]; −0.76; −0.72 |
+| FPGM | +1.87 [−0.73, +3.95]; +1.74; +1.80 | **+0.57 [+0.33, +0.81]**; +0.32; +0.45 | −0.28 [−0.71, +0.06]; −0.30; −0.29 |
+| L2 | −0.26 [−2.12, +1.48]; −0.65; −0.45 | +0.27 [−0.19, +0.63]; +0.20; +0.23 | +0.12 [−0.17, +0.30]; −0.12; −0.00 |
+| BN scale | −0.87 [−4.75, +2.99]; −0.91; −0.89 | −4.11 [−6.46, −1.81]; −3.75; −3.93 | −0.76 [−1.34, −0.26]; −0.90; −0.83 |
+
+**Reported beside.**
+- **The 1-epoch regime is far from recovered and very noisy.** L1 loses 37.6 points on average, and single cells swing from −39.7 (random on MobileNetV2 x1.4 at FLOPs 0.20) to +13.8 (BN scale on ResNet-56 x5 at 0.45). With one seed, the best of five arms per group picked on val also picks run-to-run luck; its +5.91 is an upper end of what a selector could take there [inference].
+- **At 5 epochs the gain is a criterion, not luck.** FPGM is above L1 on 10 of 12 groups (TEST 5k) and pooled +0.57 with its interval above 0, matching the room's +0.63; L2 is +0.27. FPGM fixed in advance leaves little room above itself (+0.06 by the picks).
+- **The ordering reverses with recovery.** FPGM is +1.87 at 1 epoch, +0.57 at 5 and −0.28 at 100; random is −4.91, −3.10, −0.69. The longer the recovery, the less which filters survive matters, as §398 and §496 found at 100 epochs.
+- **BN scale collapses at 5 epochs** (−4.11), below random.
+
+**Not supported by this section:**
+- any learned or data-driven selector (FSEL's cells follow);
+- a second seed (one seed per cell; the 1-epoch room is partly seed luck);
+- 100-epoch claims beyond §496.
+
+**Next.** FSEL's cells are registered by amendment now: the data-driven selectors (Taylor on train batches, the measured per-channel cost) at 1 and 5 epochs, against the best fixed criterion read here (FPGM, fixed in advance by its pooled val at both lengths) as well as L1, with a second seed for L1 and FPGM at 5 epochs to size the run-to-run noise. A filter-level agent's bar at short recovery is FPGM, not L1.
+
+Next §500.
