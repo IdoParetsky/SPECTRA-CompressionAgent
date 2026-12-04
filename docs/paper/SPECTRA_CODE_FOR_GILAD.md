@@ -381,6 +381,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | LATADD | A standalone GPU timing script: per-layer latency tables against measured whole-network latency | Is a latency table rule exact on our GPU, or is there room for a learned latency model? | The table orders equal-FLOPs networks correctly in 11 of 12 cells; FLOPs at chance (§497, MIXED) | No agent step on latency |
 | FSHORT | The same criteria with the final fine-tune cut to 1 or 5 epochs | Does selection matter more when recovery is short? | Yes: the best known criterion per network beats L1 by +5.91 (1 epoch) and +0.63 (5 epochs); at 5 epochs FPGM alone +0.57 (§499) | FPGM is the bar at short recovery |
 | FSEL | `SPECTRA_CUT_IMPORTANCE=taylor` (first-order scores on training batches) and `measured` (the loss rise when one group channel is zeroed where every layer reads it), commit e9df423, `tree_v49` | Gilad's filter-level direction: selectors that read data | Behind FPGM at 5 epochs (Taylor −2.19, measured −1.67) and below L1 (§500) | Kept as tools, default off |
+| RSEL | `SPECTRA_CUT_IMPORTANCE=redundancy` (commit 30bed05, `tree_v50`): per group, greedy removal of the channel the others predict best, on the activations the next layer reads | A data-driven form of the redundancy FPGM captures | Behind FPGM at 5 epochs over two seeds (−1.62) and below L1 (§501) | Kept as a tool, default off |
 
 ---
 
