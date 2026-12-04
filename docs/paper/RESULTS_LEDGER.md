@@ -15278,4 +15278,33 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** FSEL's cells are registered by amendment now: the data-driven selectors (Taylor on train batches, the measured per-channel cost) at 1 and 5 epochs, against the best fixed criterion read here (FPGM, fixed in advance by its pooled val at both lengths) as well as L1, with a second seed for L1 and FPGM at 5 epochs to size the run-to-run noise. A filter-level agent's bar at short recovery is FPGM, not L1.
 
-Next §500.
+---
+## 500. (FSEL: queue row FSEL, registered 4 Dec 17:46 IST (commit d69d4a6) before any of its code was on the cluster; code commit e9df423 (SPECTRA_CUT_IMPORTANCE=taylor and =measured, default off; built by the development agent from science's brief, reviewed by science; tree_v49; tests 39, 17, 16, 31 + 4 skipped, 26 and 14 passed on partition cpu), stamped 17:52 (41f45f8); amendment 1 with the cells and calls 19:57 (7aecdd6), after §499's read and before any FSEL GPU job; submit `s4dec_fsel_submit.py` 1965e38a, reader `s4dec_fsel_read.py` 75e80fd6, stamped 19:58 (d94b52f); gate PASS 20:07 (a196fb8); 73 jobs 25131768-25131845, all COMPLETED by 21:01 IST with no preemption; read 21:01; output `scratch_audit/s4dec_fsel_read_out.txt`) — **Selectors that score each channel from data lose to FPGM, the redundancy criterion. At 5 epochs: Taylor − FPGM TEST 5k −2.19 [−3.04, −1.34] (val −1.58, 10k −1.88) and the measured per-channel cost − FPGM −1.67 [−2.80, −0.64] (val −1.78, 10k −1.72), SELECTOR-BEHIND both; both are below L1 too (−1.62, −1.09). At 1 epoch: Taylor − FPGM +0.54 [−1.60, +2.53], LEVEL; measured − FPGM −0.65 [−7.96, +5.01], SELECTOR-BEHIND by its mean, with an interval that spans ±5 points. R, §499's FPGM lead at a second seed (48, 5 epochs): +0.51 [−0.05, +1.28] (val +0.66, 10k +0.59), OPEN. REPRO-EXACT.** PRELIM.
+
+**Question.** §499 found room for filter selection with a short recovery, carried at 5 epochs by FPGM. Do selectors that read data (first-order Taylor scores on training batches; the measured loss rise when one channel is removed everywhere it is read) beat FPGM, the best known criterion there?
+
+**Method (registered, amendment 1).** §492's rarF cells at seed 47 on FILT's six held-out networks at FLOPs 0.20 and 0.45, re-run on tree_v49 with SPECTRA_EVAL_FINAL_FT_EPOCHS 1 or 5 and SPECTRA_CUT_IMPORTANCE taylor (4 calibration train batches) or measured (2), 48 cells; the comparators are FSHORT's FPGM and L1 cells (§499), paired by network, budget and length. Replication R: the same cells at seed 48 (§492's r48), L1 and FPGM at 5 epochs on tree_v48, 24 cells. Reproduction: FSHORT's L1 cell at 5 epochs on ResNet-56 x5 C100, FLOPs 0.20, re-run on tree_v49 with the flag unset: TEST 0.253800, val 0.272400, the same as FSHORT's 25129352. All 120 cells read landed at their L1 cell's params and FLOPs. Calls on §449's thresholds; FPGM was fixed as the bar before any cell, as the known criterion with the best pooled val at both lengths in §499.
+
+| Call | Recovery | Selector − FPGM, TEST 5k [95 %] | val | 10k | Selector − L1 (beside) | Call |
+|---|---|---|---|---|---|---|
+| Taylor | 1 epoch | +0.54 [−1.60, +2.53] | +0.61 | +0.58 | +2.41 [+0.58, +4.60] | LEVEL |
+| Measured cost | 1 epoch | −0.65 [−7.96, +5.01] | −0.61 | −0.63 | +1.22 [−6.08, +7.07] | SELECTOR-BEHIND |
+| Taylor | 5 epochs | **−2.19** [−3.04, −1.34] | −1.58 | −1.88 | −1.62 [−2.23, −0.99] | **SELECTOR-BEHIND** |
+| Measured cost | 5 epochs | **−1.67** [−2.80, −0.64] | −1.78 | −1.72 | −1.09 [−2.51, +0.06] | **SELECTOR-BEHIND** |
+| R: FPGM − L1, seed 48 | 5 epochs | +0.51 [−0.05, +1.28] | +0.66 | +0.59 | (seed 47: +0.57 [+0.33, +0.81]) | OPEN |
+
+**Reported beside.**
+- **At 5 epochs the data selectors are behind FPGM on almost every group**: Taylor on 12 of 12, the measured cost on 11 of 12 (above only on ResNet-56 x5 at FLOPs 0.20, +0.20). The measured cost loses most on MobileNetV2 x1.4 (−4.88 and −3.20), ResNet-20 x12 at 0.20 (−4.38) and WRN-16-4 at 0.20 (−3.86).
+- **At 1 epoch the cells swing by tens of points** (the measured cost −23.80 on MobileNetV2 x1.4 at 0.20, +18.06 on ResNet-20 x12 at 0.20). With one seed, the 1-epoch calls say little beyond the means.
+- **FPGM's lead over L1 holds its size at a second seed** (+0.51 against +0.57), with val and 10k agreeing (+0.66, +0.59); its interval now reaches −0.05. Pooled over both seeds it is a consistent +0.5 [inference].
+- **Scoring is cheap**: on ResNet-56 x5, 350 channels of 30 groups were measured on 2 batches in 4.5 s; Taylor took 0.1-0.2 s per scoring.
+- **Why [H].** Taylor and the measured cost each score a channel alone, as if removing it were the only change; FPGM removes the filters closest to the others, the redundant ones. When many channels leave a group at once, a channel's importance alone misjudges the joint loss, and redundancy is what a short recovery cannot rebuild. The measured cost also used no BatchNorm re-estimation and only 2 batches.
+
+**Not supported by this section:**
+- learned selectors, selectors that model several channels at once, or greedy removal with re-measurement (none was run);
+- selectors at 100 epochs (§496: the choice matters little there);
+- the 1-epoch calls beyond their means (one seed, very wide intervals).
+
+**Next.** The bar for a filter-level selector at short recovery is FPGM, about +0.5 above L1 at 5 epochs over two seeds. Scoring channels one at a time, from weights (L1, L2, BN scale) or from data (Taylor, the measured cost), does not reach it; the one criterion that does is about redundancy among a layer's filters. A filter-level agent should therefore see a layer's filters together (attention over filter tokens) and decide which set to keep, not score each filter alone. Its first screen would be a rule that chooses survivors by joint redundancy with a data check (greedy removal of the most redundant filter, re-measured), registered separately.
+
+Next §501.
