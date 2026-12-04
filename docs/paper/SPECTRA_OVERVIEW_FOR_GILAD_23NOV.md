@@ -1,7 +1,58 @@
 # SPECTRA: a frozen deep-RL allocator for structured CNN pruning. Method, evidence and open problems
 
 Ido Paretsky (MSc candidate), advisor Dr. Gilad Katz, Ben-Gurion University of the Negev.
-Overview written on 23 November 2026 for the advisor; updated on 26 November with the results of 24–26 November (Section 7.5b, Section 8.8 and evidence tags E54–E62). **Every result below is preliminary**: no table is locked yet.
+Overview written on 23 November 2026 for the advisor; updated on 26 November with the results of 24–26 November (Section 7.5b, Section 8.8 and evidence tags E54–E62), and on 4 December with the results of 27 November to 4 December (Section 0, first). **Every result below is preliminary**: no table is locked yet.
+
+## 0. Update of 4 December 2026: read this first
+
+This section summarises what changed between 27 November and the morning of 4 December. The body below is still the 26 November text; where the two disagree, this section is current. Numbers are TEST 5k in accuracy points, with val and the full 10k test set beside them, and the ledger section in brackets. Everything is preliminary.
+
+**Headline.** Removing whole residual blocks ("depth") is the first change that puts both a fixed rule and a frozen agent above the strongest single width rule on networks never used. The gain is real only on thin residual networks. On the standard-width networks that the literature benchmarks, removing blocks loses to the width rule.
+
+**1. On thin residual networks never used, depth beats the strongest rule, and the frozen agent learns the same rule** [§491, §492].
+- The depth rule removes half of the FLOPs cut as whole residual blocks, shallowest first, and lets the strongest width rule narrow the rest to the same FLOPs. That width rule is the threshold rule on per-layer sensitivity, with batch-norm statistics re-estimated before each measurement.
+- It was found on 10 CIFAR-100 networks, where a family rule over every measured option beat the strongest rule by +1.07 [+0.32, +2.01] (val +1.11, 10k +1.09), all of it from depth (§491). Fixed in advance, it was then tested on 12 networks never used: +1.02 [+0.24, +1.91] (val +0.88, 10k +0.95; §492).
+- The frozen depth-aware agent, trained on 26 other networks, is +0.99 [+0.25, +1.83] (val +0.86, 10k +0.93) above the strongest rule on the same 12 networks. It equals the depth rule (−0.03 [−0.15, +0.11]). Even a per-network choice made with hindsight on val is only +0.04 above the rule. So the agent learned a rule; it does not beat it.
+- Caveats: the gain sits at FLOPs 0.20 (+1.77) more than at 0.45 (+0.27); the held-out networks are other widths of the training families; with families resampled as well, one interval reaches −0.08.
+- Removing the shallowest blocks first beats removing first the blocks with the smallest lesion score by +1.03 [+0.39, +1.72] (§490).
+
+**2. The gain is a thin-network effect** [§492 and this morning's study].
+- On the 12 unseen networks, the largest gains are on the thinnest ResNets: 4–5 channels in the first stage, +2.8 to +4.0. The wider networks are below the strongest rule: 12, 14 and 16 channels at −0.72, −0.21 and −0.42.
+- The agent's own 18 residual training networks show the same split (one seed each, share 0.50 minus the strongest rule). Thin networks (4–10 channels) gain +2.97 at FLOPs 0.20 and +0.78 at 0.45, positive on 7 of 7 at both budgets. Standard-width networks (16 channels) lose: −1.14 and −0.21, positive on 3 of 10 at each.
+- At Table 1's published FLOPs points, the study registered this morning (queue row DLIT) re-ran Table 1's own cells with half the cut taken as blocks: same seeds 42–46, same 100-epoch recovery, same GPU type. Today's code reproduces Table 1's recorded cells to the last digit. On DepGraph's ResNet-56 (16 channels), depth is behind Table 1's FLOPs rule at all three points, five seeds each:
+
+| Point | Depth minus Table 1's rule (TEST 5k) | val | 10k | Registered call |
+|---|---|---|---|---|
+| FLOPs 0.39 (2.57×) | −0.43 | −0.36 | −0.40 | DEPTH-BEHIND |
+| FLOPs 0.25 (4×) | −1.74 | −1.67 | −1.70 | DEPTH-BEHIND |
+| FLOPs 0.125 (8×) | −1.70 | −1.44 | −1.57 | DEPTH-BEHIND |
+
+- ResNet-110 (16 channels) leans negative: −0.15 at FLOPs 0.48 (3 of 5 seeds) and −0.38 at 0.40 (4 of 5, every seed negative); its last cells finish about 09:15.
+- A likely reason, not tested: in a thin network every further channel removed costs a lot, so dropping a block is the cheaper cut; with 16 channels, narrowing is cheap. The depth rule therefore needs a width condition or a per-network choice. This is the first decision we have found on which networks of the same block type want different things.
+
+**3. Depth plans are faster on a GPU** [§493]. At the same FLOPs, the depth rule's networks run 1.27× [1.19, 1.34] faster at batch 256 and 1.33× [1.29, 1.36] at batch 1 than the strongest rule's (RTX 4090, fp32, eager PyTorch, 22 groups of 11 networks). Width-only cuts gave the small ResNets almost no speed (0.98–1.11× their unpruned networks), as Section 6 found for DepGraph's released ResNet-56.
+
+**4. Why the width-only agents tie the rules** [§488]. On every decision measured so far, a rule keyed on the network's family takes almost all of what a per-network choice could gain. What is left is +0.20 [+0.06, +0.36] (val +0.23, 10k +0.22), under the +0.30 bar. A better learner can capture more of a small room; it cannot create room.
+
+**5. The learner itself** [§473–§479, §494]. On a planted reward with a known best plan, the plan learner captures 64–76 % of the room. With the reward noise removed it ends only 0.02–0.03 closer, so capacity or optimisation holds it, not noise. A weighted-regression update with a trust region (MPO and V-MPO style) ends further away on both lines: 1.35× and 1.36× the current learner's distance. A three-times-smaller learning rate is level (0.95). Closed.
+
+**6. Crossed off since 26 November.**
+- NAP2-v2's early-training features as a judge of pruning plans: they rank plans at Kendall τ 0.49 against 0.52 for the validation accuracy they are built on (CIFAR-100, 21 networks, about 1,050 GPU runs; §476–§477).
+- Retraining the agent on a recovery-aligned reward: −1.82 [−4.23, −0.14] against the strongest rule (§481).
+- A recipe weighted to deep budgets: −0.33 [−0.81, +0.17] (§483).
+- A larger training catalog of 88 networks: −0.12 [−0.33, +0.10] (§485).
+- A gate on the accuracy right after the cut: no signal, because the recorded accuracy was read before batch-norm re-estimation (§489).
+- A per-network choice of which blocks to remove: no room (§490).
+
+**7. Open, and where the advisor's view would help.**
+- How to state the contribution: "the frozen agent learns, from data, which rule fits which network, including when to remove blocks, and transfers it", against "the agent beats every rule".
+- A decision where networks of one family or block type want different things. Thin against standard width under depth is the first one found. A width-conditioned rule, or a per-network choice based on measurements taken during pruning (accuracy after each block removal, with batch-norm statistics re-estimated), are the next room screens.
+- An accuracy-tolerance (NEON-style) agent that chooses how far to prune each network. Its key predictor failed twice (§467, §468).
+
+The meeting brief of 4 December carries these results with figures: https://claude.ai/artifact/PNzwQTJffLm8r7MuPH3Px1
+
+---
+
 
 **How to read this document.** It is written as a self-contained paper for a reader who knows network pruning and deep reinforcement learning (RL) but not this project. Terms are defined where they first appear, and Appendix B collects them. Every number carries an evidence tag such as [E14]. Appendix A maps each tag to the numbered section of the project's results ledger (`docs/paper/RESULTS_LEDGER.md`) or to a named table file, so every figure can be checked. Accuracy results are quoted on a held-out TEST split (Section 3.6), with the validation, full-test-set and "honest" readings beside them where space allows. Every comparison is made at equal FLOPs or at equal parameters; where the two sides differ by more than 10 % on the other axis, we say so. Statements marked [H] are our interpretation, not a measurement. Published methods' numbers come from their own papers and recipes; they are set beside ours for orientation and are never a contest.
 
