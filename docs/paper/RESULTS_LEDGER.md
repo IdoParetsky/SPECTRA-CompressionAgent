@@ -15124,4 +15124,56 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** The draft carries it beside Table 1 (§5.1) and in §5.8: depth is a result for thin residual networks. A width condition for the depth rule, or a per-network choice of when to remove blocks, is the open decision; its room screen would be registered separately. As set on 4 Dec, the next stage moves the agent to filter-level information and decisions (the overview's Section 0, item 8).
 
-Next §496.
+---
+## 496. (FILT phase A: queue row FILT, registered 4 Dec 12:28 IST (commit 2a080d5) before any FILT code, script or job, on Gilad's direction at the 4 Dec 1:1 and Ido's word the same day under his standing GO; code commit 0ec5336 (SPECTRA_CUT_IMPORTANCE, default off; tests 17, 16 and 31 passed on the cluster) deployed as tree_v48 and stamped with submit `s4dec_filt_submit.py` 8896b35e and reader `s4dec_filt_read.py` 1401a1d9 before any job (968d13b); smokes 25124610 (random) and 25124611 (FPGM) read by hand, gate PASS 12:45 (7b737ab); 95 cells released at 12:45, their afterany dependency on the smokes then cleared; 97 jobs 25124610-25124826, all COMPLETED by 16:15 IST with no preemption; read 16:18 IST; output `scratch_audit/s4dec_filt_read_out.txt`, beside `s4dec_filt_beside.py` 0c67fe3c, output `s4dec_filt_beside_out.txt`) — **Which filters are cut matters, but the existing criteria leave little room above L1. At the strongest rule's widths on six networks never used (12 network × budget groups, two seeds), random filters lose TEST 5k −0.68 [−1.29, −0.12] against L1 (val −0.59, 10k −0.63): CHOICE-MATTERS. Picking, per group and on val, the best of L1, L2, FPGM, BN scale and random gains +0.16 [+0.02, +0.33] over L1: OPEN by the registered bar (+0.30). L2 is level with L1 (+0.13 [−0.16, +0.41]; val −0.02, 10k +0.06), FPGM a little below (−0.15 [−0.25, −0.05]), and BN scale as bad as random (−0.68 [−1.12, −0.27]). REPRO-EXACT.** PRELIM.
+
+**Question.** Gilad (4 Dec): the agent should see the network down to the filter and decide at that level, not only how much of each group to keep. Before a learned filter selector is built: after the 100-epoch recovery, at the strongest rule's widths, does the choice of filters matter, and how much room do the existing criteria leave above L1?
+
+**Method (registered).**
+- **Cells.** §492's recorded strongest-rule cells (rarF, seeds 47 and 48) on six of its held-out networks: ResNet-56 ×5 C100, ResNet-56 ×14 C100, ResNet-32 C100, ResNet-20 ×12 C10, WRN-16-4 C100 and MobileNetV2 ×1.4 C10, at FLOPs 0.20 and 0.45. Each was re-run from its logged env on tree_v48 with SPECTRA_CUT_IMPORTANCE set to random, fpgm, l2 or bn_scale (96 cells), so every cut of the evaluation ranks a group's channels by that criterion in place of L1. Widths plan, recovery and seed are unchanged.
+- **Landing (beside).** Every cell landed at its L1 cell's params and FLOPs exactly (largest difference 0.0000 over all 96). The arms therefore differ only in which channels are kept.
+- **Reproduction.** One cell with the flag unset (ResNet-56 ×5 C100, FLOPs 0.20, seed 47) gave TEST 0.392200 and val 0.402200, the same as its recorded cell 25088646: REPRO-EXACT.
+- **Comparator.** The recorded rarF cells (L1), paired by network, budget and seed. The arms share each pair's origin and recovery, so honest equals raw here.
+
+**The call (registered).** For each group, the criterion with the best mean val over the two seeds (L1 included) is picked; its TEST 5k minus L1's is the group's room. FILTER-ROOM if the mean over the 12 groups is at least +0.30 with a 95 % bootstrap interval over networks above 0; NO-FILTER-ROOM if the interval's upper end is below +0.30; OPEN otherwise. **Room +0.16 [+0.02, +0.33]: OPEN.** Picks: L2 4, FPGM 3, L1 3, random 1, BN scale 1.
+
+| Network, budget | L1, TEST 5k (mean of 2 seeds) | Picked on val | Room, TEST 5k | random − L1, TEST 5k (val) | FPGM − L1 | L2 − L1 | BN scale − L1 |
+|---|---|---|---|---|---|---|---|
+| ResNet-56 ×5 C100, FLOPs 0.20 | 39.26 | L2 | −0.30 | +0.08 (+0.17) | −0.80 (−0.62) | −0.30 (+0.22) | −0.72 (−0.54) |
+| ResNet-56 ×5 C100, FLOPs 0.45 | 53.30 | FPGM | +0.20 | −0.28 (−0.13) | +0.20 (+0.13) | +0.53 (−0.66) | +0.09 (−0.40) |
+| ResNet-56 ×14 C100, FLOPs 0.20 | 65.39 | L2 | +0.69 | −0.42 (−0.74) | −0.31 (+0.60) | +0.69 (+0.78) | −1.09 (−1.54) |
+| ResNet-56 ×14 C100, FLOPs 0.45 | 71.16 | L1 | 0 | +0.90 (−0.87) | +0.19 (−0.46) | +0.32 (−0.48) | −0.33 (−0.84) |
+| ResNet-32 C100, FLOPs 0.20 | 63.97 | L1 | 0 | −1.71 (−1.30) | −0.70 (−0.88) | −0.36 (−0.15) | −2.38 (−2.36) |
+| ResNet-32 C100, FLOPs 0.45 | 69.38 | FPGM | +0.09 | −0.65 (+0.29) | +0.09 (+0.48) | −0.65 (+0.28) | −0.58 (−0.25) |
+| ResNet-20 ×12 C10, FLOPs 0.20 | 86.55 | L1 | 0 | −0.92 (−0.53) | −0.61 (−0.81) | −0.43 (−0.40) | −1.43 (−0.65) |
+| ResNet-20 ×12 C10, FLOPs 0.45 | 89.98 | FPGM | +0.24 | −0.86 (−0.43) | +0.24 (+0.15) | +0.26 (−0.03) | −1.10 (−1.36) |
+| WRN-16-4 C100, FLOPs 0.20 | 69.89 | L2 | +1.02 | −0.32 (+0.04) | −0.01 (−0.02) | +1.02 (+0.53) | −0.18 (0.00) |
+| WRN-16-4 C100, FLOPs 0.45 | 73.70 | random | −0.03 | −0.03 (+0.27) | −0.06 (−0.43) | +0.13 (−0.24) | −0.47 (−0.80) |
+| MobileNetV2 ×1.4 C10, FLOPs 0.20 | 93.13 | BN scale | +0.03 | −2.57 (−2.85) | +0.19 (−0.21) | +0.34 (−0.30) | +0.03 (+0.05) |
+| MobileNetV2 ×1.4 C10, FLOPs 0.45 | 94.08 | L2 | +0.02 | −1.35 (−1.00) | −0.16 (+0.16) | +0.02 (+0.27) | +0.03 (+0.12) |
+
+**Pooled over the 12 groups, each criterion minus L1** (mean [95 % bootstrap over networks]; beside, no call):
+
+| Criterion | TEST 5k | val | 10k |
+|---|---|---|---|
+| random | −0.68 [−1.29, −0.12] | −0.59 [−1.18, −0.11] | −0.63 [−1.21, −0.18] |
+| FPGM | −0.15 [−0.25, −0.05] | −0.16 [−0.26, −0.04] | −0.15 [−0.24, −0.06] |
+| L2 | +0.13 [−0.16, +0.41] | −0.02 [−0.14, +0.11] | +0.06 [−0.11, +0.24] |
+| BN scale | −0.68 [−1.12, −0.27] | −0.71 [−1.10, −0.31] | −0.70 [−1.10, −0.30] |
+
+**Reported beside.**
+- **Random minus L1 is CHOICE-MATTERS** (at most −0.30 with the interval below 0). The loss is largest on MobileNetV2 ×1.4 (−2.57 and −1.35), on ResNet-32 C100 at FLOPs 0.20 (−1.71) and on ResNet-20 ×12 (−0.92, −0.86). On WRN-16-4 and ResNet-56 ×5 random is level (−0.32 to +0.08).
+- **Against §398.** At the frozen agent's own widths on the nine pool networks, at params 0.45 and 0.25 and three seeds, L1 led random by +0.13 and +0.23 (RANK-SAME). Its lead was largest there on the same kinds of network, MobileNetV2 ×1.4 (+0.99) and a thin ResNet-56 (+0.86). Here, at FLOPs points, at the strongest rule's widths and on networks never used, the lead is larger and its interval excludes 0. Both read the same way: L1 beats random most on networks with little spare width.
+- **No existing criterion beats L1 on val.** L2's +0.13 on TEST 5k comes with −0.02 on val; FPGM and BN scale are below L1 on all three. The two largest single rooms are L2 on WRN-16-4 at FLOPs 0.20 (+1.02; val +0.53, 10k +0.77) and on ResNet-56 ×14 at 0.20 (+0.69; val +0.78, 10k +0.74), and L2 is picked 4 times of 12. Read as a per-group choice, that is the +0.16 above.
+- **Thin against standard width** is not read: ResNet-56 ×5 is the only thin network of the six.
+- **Earlier probes** (§192, §219): a learned per-filter scorer ranked filters better than L1 but recovered no better; after a 40-epoch fine-tune random was −2.09 against L1. With less recovery, the choice matters more.
+
+**Not supported by this section:**
+- any learned filter selector (none was run: these are the existing criteria only);
+- Taylor, a measured per-filter cost or a global ranking across layers (phase B);
+- short recovery budgets;
+- other budgets, the agent's own widths or depth cuts.
+
+**Next.** Phase B, registered separately, is the selection-room screen: a measured per-channel cost with batch norm re-estimated, greedy removal, a short look-ahead, L1 with least-squares compensation of the next layer, Taylor, and a global ranking across layers, at FLOPs 0.20 at the same widths. CHOICE-MATTERS with OPEN says there is a real signal for a filter-level selector to learn (random is 0.68 below L1), but the known criteria sit within about ±0.15 of L1 on average. A learned selector has to beat L1 and the best of phase B; phase B's room decides whether training one is worth it. Short-recovery budgets (where §219 found the choice matters most) are the other place a filter-level agent can win.
+
+Next §497.
