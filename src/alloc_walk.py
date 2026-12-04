@@ -445,15 +445,17 @@ def weights(kind_name, sens, a=0.5, cost=None):
 
 
 def cut_to(model, plan, keeps, input_shape):
-    """A copy of ``model`` with every planned group cut once (L1) to its keep; 1 leaves it alone."""
+    """A copy of ``model`` with every planned group cut once (L1; ``SPECTRA_CUT_IMPORTANCE`` names another ranking,
+    ``fortify.cut_importance``) to its keep; 1 leaves it alone."""
     from src.NetworkEnv import prune_current_model
+    cut_mode = fortify.cut_importance()
     mwr = ModelWithRows(copy.deepcopy(model))
     for _group, row in plan:
         rate = float(keeps.get(row, 1.0))
         if rate >= 1.0 - 1e-9:
             continue
         mwr = prune_current_model(mwr, rate, row, quiet=True, record=False, input_shape=input_shape,
-                                  importance="l1")
+                                  importance="l1" if cut_mode is None else cut_mode)
         mwr = ModelWithRows(mwr.model)
     return mwr.model
 
@@ -665,8 +667,10 @@ def _group_magnitudes(group):
     whose largest ``cut_to`` keeps. Each layer that produces the group's channels (a producer or a depthwise
     convolution) votes with its filters' L1 norms over its own largest, and the votes are summed; the BN scales and the
     consumers' input slices do not vote. None when the cut has no group score either (a layer that owns only part of
-    the group): it then masks the row's own layer and saves nothing."""
-    importance = pruning.group_importance(group, "l1")
+    the group): it then masks the row's own layer and saves nothing. ``SPECTRA_CUT_IMPORTANCE`` (``fortify.cut_importance``,
+    default unset) names another ranking for the same vote; ``bn_scale`` needs the scales bound (``plan_targets``)."""
+    cut_mode = fortify.cut_importance()
+    importance = pruning.group_importance(group, "l1" if cut_mode is None else cut_mode)
     return None if importance is None else [float(v) for v in importance.detach().cpu().tolist()]
 
 
@@ -1721,6 +1725,8 @@ def plan_targets(model, batches, input_shape, kind_name, target, a=0.5, keep_flo
         size0 = size(model)
         cost = (plan_agent.FlopModel(model, plan, input_shape) if budget == "flops"
                 else plan_agent.ParamModel(model, plan))
+        if fortify.cut_importance() == "bn_scale":  # the scores read the BN scales of the model being planned
+            pruning.bind_bn_scales(model)
         curve, half = _magnitude_curves(plan, kind_name, floor, cost.cost, cost.total0)
         tau, est, picks = _curve_threshold(curve, floor, cost.total0, target) if curve else (0.0, 1.0, {})
         w = {row: max(picks.get(row, 1.0), floor[row]) for row in rows}
@@ -2432,6 +2438,7 @@ def _state(env):
     if net in cache and cache[net].get("depth"):  # DEPTH: a reset since the plan has reloaded the origin's blocks
         depth_prune.reapply(env, cache[net]["depth"])
     if net not in cache:
+        fortify.announce_cut_importance(utils.print_flush)  # SPECTRA_CUT_IMPORTANCE: one line, before any cut
         model = env.current_model.to(env.conf.device)
         flops = budget() == "flops"
         walk_target = float(env.target_keep if env.target_keep is not None else 0.6)

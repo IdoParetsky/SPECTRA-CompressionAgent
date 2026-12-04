@@ -825,6 +825,44 @@ def cut_rank() -> str:
     return pruning.strict_importance_mode(raw) if raw else ""
 
 
+def cut_importance() -> Optional[str]:
+    """
+    ``SPECTRA_CUT_IMPORTANCE`` (default unset = off; queue row FILT): the channel ranking every cut made while an
+    evaluation cuts a network takes in place of L1 -- ``l2``, ``fpgm``, ``bn_scale``, ``random`` (``svd`` also works;
+    ``l1`` is the unset behaviour, named). Returns None when unset or empty, else the canonical mode of
+    :func:`src.pruning.strict_importance_mode` (an unknown name raises ValueError; so does ``taylor``, which needs
+    scores bound from a data batch that these cuts never bind). With None every call site is exactly as before: same
+    arguments, same outputs, no log line. Applied at ``alloc_walk.cut_to`` (the plan's one-shot cuts and the probes
+    that use it), ``alloc_walk._group_magnitudes`` (the magnitude kinds' scores) and ``NetworkEnv.step`` (the walk's
+    cut, over the action's own ranking). It wins over ``SPECTRA_CUT_RANK``. The sensitivity probes in
+    ``group_sensitivity``, the plan agent's ``MaskedCut`` and the dry-run size previews keep their own rankings.
+    """
+    raw = os.environ.get("SPECTRA_CUT_IMPORTANCE", "").strip().lower()
+    if not raw:
+        return None
+    mode = pruning.strict_importance_mode(raw)
+    if mode == "taylor":
+        raise ValueError(f"SPECTRA_CUT_IMPORTANCE={raw!r}: taylor needs a bound data batch; not supported here")
+    return mode
+
+
+_CUT_IMPORTANCE_ANNOUNCED = None
+
+
+def announce_cut_importance(log=print) -> Optional[str]:
+    """
+    ``cut_importance()``, and the first time a mode is in force in this process one line to ``log``:
+    ``[eval] cut importance: <mode> (SPECTRA_CUT_IMPORTANCE)``. Nothing is logged when the flag is unset. Called by
+    ``alloc_walk._state`` (before the plan's first cut) and ``NetworkEnv.step`` (before the walk's cut).
+    """
+    global _CUT_IMPORTANCE_ANNOUNCED
+    mode = cut_importance()
+    if mode is not None and mode != _CUT_IMPORTANCE_ANNOUNCED:
+        _CUT_IMPORTANCE_ANNOUNCED = mode
+        log(f"[eval] cut importance: {mode} (SPECTRA_CUT_IMPORTANCE)")
+    return mode
+
+
 def eval_throughput() -> bool:
     """``SPECTRA_EVAL_THROUGHPUT=1`` (default off): measure each final-FT candidate's GPU inference throughput
     (:func:`measure_throughput`) before any fine-tune."""

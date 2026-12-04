@@ -1025,14 +1025,18 @@ class NetworkEnv:
                     self._pre_prune_io = recovery_edits.capture_pre_prune(
                         model_with_rows, self.row_idx - 1, self.train_loader, self.conf.device,
                         n_batches=fortify.ft_calib_batches())
-                if pruning.normalize_importance_mode(ranking) == "taylor" and ranking:
+                # SPECTRA_CUT_IMPORTANCE (default unset: the action's ranking, as before) replaces the ranking
+                # of every cut; prune_current_model binds the BN scales of bn_scale itself.
+                cut_mode = fortify.announce_cut_importance(utils.print_flush)
+                rank_in_force = ranking if cut_mode is None else cut_mode
+                if pruning.normalize_importance_mode(rank_in_force) == "taylor" and rank_in_force:
                     # Data-dependent criterion: one forward+backward on a train batch, bound
                     # right before ranking so a resized model never reads stale scores.
                     pruning.bind_taylor_scores(self.current_model, self.train_loader, self.conf.device)
                 if self.conf.prune:
                     model_with_rows = prune_current_model(
                         model_with_rows, compression_rate, self.row_idx - 1,
-                        input_shape=self._input_shape(), importance=ranking)
+                        input_shape=self._input_shape(), importance=rank_in_force)
                 else:
                     model_with_rows = create_new_model_with_new_weights(model_with_rows, compression_rate,
                                                                         self.row_idx - 1)
