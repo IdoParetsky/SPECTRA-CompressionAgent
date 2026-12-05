@@ -428,10 +428,11 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Iterative (multi-shot) cuts with short recoveries between them | Open | §411; the walk era |
 | The sealed once-only read of the final agent | Registered, held | queue row SEALED |
 | Keeping the residual streams whole (`inner`) in the rule menu | Open (5 Dec): dropped on a recipe-confounded comparison, never in a later menu | §162, §321, §372 |
-| Least-squares compensation of the reading layer, as a recovery step or a cheap reward | Open (5 Dec): rejected once on memorised val and one seed | §126 |
+| Least-squares compensation of the reading layer, as a recovery step or a cheap reward | As a recovery step, re-tested 5 Dec: level with plain L1 at 5 epochs (−0.37 [−1.29, +0.49]), −3.12 on WRN-16-4 at FLOPs 0.20; not adopted. As a cheap reward, still untested | §126, §503 |
 | A search control with no RL (CEM); the walk with a rule-relative reward | Planned 8 Oct, never run | `docs/LEARNING_PROGRAM_OCT8.md` §3 |
 | Pretraining the encoder on many networks (the BERT paper's idea) | Never tried | §16, §344, §422 |
 | A finer damage curve for the threshold rule (`SPECTRA_ALLOC_CURVE_KEEPS`, twelve keeps instead of four) | Rejected (5 Dec): OPEN, +0.13 [−0.10, +0.36], val +0.04; the four-keep rule stays the bar | §502 |
+| The field's cheap recovery steps for a short recovery: a per-batch cosine (`SPECTRA_EVAL_FINAL_FT_SCHEDULE=warmcos`), BN re-estimation after each cut (`SPECTRA_FT_BN_RECAL`), distillation (`SPECTRA_EVAL_FINAL_FT_KD`), with FPGM survivors | Rejected as a way to shorten recovery (5 Dec): together −0.43 [−2.20, +1.04] over L1 at 5 epochs, a share of −0.07 of the gap to 100 epochs (GAP-SMALL). The per-batch cosine is adopted for every short recovery: the default never lowered the rate in a 1-epoch recovery (+15.38 at 1 epoch) | §503 |
 
 ---
 

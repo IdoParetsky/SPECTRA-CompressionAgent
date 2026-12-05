@@ -15368,4 +15368,78 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** The rule's grid resolution is not a lever: the strongest rule stays the bar as registered, and the agent cannot claim room from a coarse rule. The four-keep default stays in every registered cell.
 
-Next §503.
+---
+## 503. (SRL: queue row SRL, registered 5 Dec 17:19 IST (commit 34d828d) before any SRL script or job, under Ido's standing GO; no code change (every lever sits behind an existing default-off key, none pinned by the walk actor's policy_config.json; tree_v50); submit `s5dec_srl_submit.py` fe729fc9 and reader `s5dec_srl_read.py` 5e85d6af stamped with the reader's dry test before any job (a351217); smokes 25147953 (lsq) and 25147954 (all) read by hand, gate PASS 17:30 (75c644f); 133 jobs 25147953–25148129, all COMPLETED by 18:56 IST with no preemption; read 19:00; output `scratch_audit/s5dec_srl_read_out.txt`) — **The cheap steps the field uses to shorten recovery do not close the gap to a full recovery on our pipeline. At 5 epochs, all five together (a per-batch cosine schedule, batch-norm statistics re-estimated after each cut, least-squares compensation of the reading layer, distillation from the unpruned network, and FPGM survivors) are TEST 5k −0.43 [−2.20, +1.04] against plain L1 over 24 groups (seeds 47 and 48), closing −0.07 [−0.42, +0.20] of the +6.07-point gap between 5 and 100 epochs: GAP-SMALL by the registered rule. Each step alone is LEVEL at 5 epochs. REPRO-EXACT. Beside: our default 1-epoch recovery never lowered its learning rate; a per-batch cosine adds +15.38 [+10.46, +20.56] at 1 epoch, so §499's and §500's 1-epoch numbers measure that defect.** PRELIM.
+
+**Question.** Ido's question of 5 Dec: can careful choices shorten the recovery? The literature scan of that day (summarised in the overview for Gilad, update of 5 Dec, item 7) found that papers with short recoveries use steps our short recovery never used. Do these steps, alone or together, close a measurable share of the gap between a 5-epoch and a 100-epoch recovery? This is step A of the short-recovery plan. It also re-tests least-squares compensation, closed in §126 on memorised val and one seed.
+
+**Method (registered).** §492's rarF cells (DCONF r47 and r48) on FILT's six networks at FLOPs 0.20 and 0.45 were re-run on tree_v50 from each cell's logged `SPECTRA_* env:` line. Only `SPECTRA_EVAL_FINAL_FT_EPOCHS` (1 or 5) and the arm's keys changed.
+- **Arms:**
+  - sched: `SPECTRA_EVAL_FINAL_FT_SCHEDULE=warmcos`, warmup 0.05 epochs, then a cosine to zero stepped per batch;
+  - bn: `SPECTRA_FT_BN_RECAL=1`;
+  - lsq: `SPECTRA_FT_LSQ_CONSUMERS=1`, He et al. 2017;
+  - kd: `SPECTRA_EVAL_FINAL_FT_KD=1`;
+  - all: the four on FPGM survivors (`SPECTRA_CUT_IMPORTANCE=fpgm`).
+
+  The four single levers ran on L1 survivors.
+- **Cells:** seed 47 at 1 and 5 epochs (120 cells), and "all" at seed 48 at 5 epochs (12 cells).
+- **Comparators on file:** FSHORT's l1 and fpgm cells (§499), FSEL's seed-48 l1 and fpgm cells (§500), and §492's 100-epoch cells.
+- **Reproduction:** FSHORT's l1 cell on ResNet-56 ×5 C100 at FLOPs 0.20 with 5 epochs, re-run on tree_v50, equals it (TEST 0.253800, val 0.272400). All 228 cells read.
+- **Calls** (TEST 5k, 95 % bootstrap over networks, 10,000 resamples):
+  1. Each lever minus L1 at 5 epochs, seed 47, over 12 groups: LEVER-HELPS at +0.30 or more with the lower end above 0; LEVER-HURTS at −0.30 or less with the upper end below 0; LEVEL otherwise.
+  2. The main call. "All" minus L1 at 5 epochs over seeds 47 and 48 (24 groups), as a share of L1(100) − L1(5) over the same groups: GAP-THIRD if the share is at least 0.33 with its lower end above 0; GAP-SMALL if the upper end is below 0.33; OPEN otherwise.
+
+| Arm, minus L1 at the same network, budget and seed | Recovery | TEST 5k [95 %] | val | 10k | Call |
+|---|---|---|---|---|---|
+| Per-batch cosine (sched) | 5 epochs | +0.32 [−0.26, +0.85] | +0.01 | +0.17 | LEVEL |
+| BN re-estimation after each cut (bn) | 5 epochs | +0.21 [−0.03, +0.41] | +0.08 | +0.14 | LEVEL |
+| Least-squares compensation (lsq) | 5 epochs | −0.37 [−1.29, +0.49] | −0.53 | −0.45 | LEVEL |
+| Distillation from the unpruned network (kd) | 5 epochs | −0.12 [−1.10, +0.84] | −0.33 | −0.23 | LEVEL |
+| **All five, seeds 47 and 48 (the main call)** | 5 epochs | **−0.43 [−2.20, +1.04]**; share of the 5-to-100-epoch gap (+6.07) closed **−0.07 [−0.42, +0.20]** | | | **GAP-SMALL** |
+| Per-batch cosine (beside) | 1 epoch | +15.38 [+10.46, +20.56] | +15.40 | +15.39 | — |
+| BN re-estimation (beside) | 1 epoch | +1.04 [−4.29, +4.92] | +0.72 | +0.88 | — |
+| Least-squares compensation (beside) | 1 epoch | +3.67 [−1.33, +8.66] | +3.90 | +3.78 | — |
+| Distillation (beside) | 1 epoch | +6.03 [+3.61, +8.99] | +6.08 | +6.05 | — |
+| All five, seed 47 (beside) | 1 epoch | +16.60 [+10.22, +22.36]; share of the 1-to-100-epoch gap closed 0.52 [0.36, 0.68] | +16.38 | +16.49 | — |
+| All five minus FPGM alone, seeds 47 and 48 (beside) | 5 epochs | −0.97 [−2.83, +0.76] | −0.85 | −0.91 | — |
+
+**Per network and budget at 5 epochs** (TEST 5k; minus L1 except the second column, which is L1's own change from the unpruned network after 5 and after 100 epochs; the FPGM column is §499's seed-47 cell):
+
+| Network | FLOPs | L1 after 5 / 100 epochs | sched | bn | lsq | kd | all, seed 47 / 48 | FPGM |
+|---|---|---|---|---|---|---|---|---|
+| ResNet-56 ×5 C100 | 0.20 | −34.48 / −20.64 | +1.18 | +0.34 | +1.00 | −0.88 | −2.88 / −4.44 | +0.30 |
+| ResNet-56 ×5 C100 | 0.45 | −12.20 / −6.84 | +1.22 | +0.62 | −0.18 | +0.12 | +0.18 / +1.28 | +1.46 |
+| ResNet-56 ×14 C100 | 0.20 | −28.18 / −12.62 | −1.74 | +0.36 | −2.66 | −4.32 | −3.34 / +0.64 | +1.72 |
+| ResNet-56 ×14 C100 | 0.45 | −7.38 / −6.84 | −0.18 | −0.44 | −0.88 | +0.14 | +0.90 / +1.26 | +0.26 |
+| ResNet-32 C100 | 0.20 | −18.00 / −6.56 | +1.22 | +1.18 | +1.70 | +3.20 | +4.62 / +2.66 | +1.70 |
+| ResNet-32 C100 | 0.45 | −3.38 / −0.74 | +0.50 | −0.54 | −0.12 | +0.10 | +1.38 / +0.16 | −0.70 |
+| ResNet-20 ×12 C10 | 0.20 | −19.74 / −7.40 | +0.36 | +0.84 | +0.82 | +0.50 | −1.30 / +1.42 | +0.98 |
+| ResNet-20 ×12 C10 | 0.45 | −6.52 / −3.86 | +0.42 | −0.02 | +0.16 | +0.60 | +0.78 / +0.54 | +0.10 |
+| WRN-16-4 C100 | 0.20 | −7.40 / −3.34 | −0.48 | +0.12 | −3.12 | −1.64 | −5.82 / −5.94 | +0.38 |
+| WRN-16-4 C100 | 0.45 | −2.86 / +0.34 | +0.16 | −0.68 | −1.16 | −0.32 | −2.26 / −3.16 | +0.66 |
+| MobileNetV2 ×1.4 C10 | 0.20 | −1.72 / −0.60 | +0.86 | +0.28 | −0.18 | +0.76 | +1.08 / +0.78 | −0.06 |
+| MobileNetV2 ×1.4 C10 | 0.45 | −0.82 / +0.22 | +0.36 | +0.48 | +0.16 | +0.26 | +0.56 / +0.68 | +0.10 |
+
+**Reported beside.**
+- **Our 1-epoch recovery never lowered its rate.**
+  - The default final fine-tune steps its cosine once per epoch (`CosineAnnealingLR` with `T_max` = epochs, `src/ModelHandlers/ClassificationHandler.py`). A 1-epoch recovery therefore runs every batch at the peak rate of 0.1, and a 5-epoch one ends at 0.0095 rather than 0.
+  - At 1 epoch, the per-batch cosine adds +15.38 (val +15.40, 10k +15.39) and carries almost all of the five steps' +16.60.
+  - §499's and §500's 1-epoch numbers describe a recovery that never decays: L1 −37.62, the room +5.91, FPGM +1.87, and Taylor and the measured cost. They do not describe a 1-epoch recovery as the literature runs one. Their 5-epoch numbers stand: the schedule adds +0.32 there, LEVEL.
+  - §458 (ImageNet) used a step schedule (÷10 at N/3 and 2N/3) and is untouched. §452's 2-epoch probe (lr 0.01, stepped per epoch) ended at half its rate. Whether a decaying probe ranks plans better is untested [U].
+- **The five steps together hurt on some networks, consistently.** They lose on WRN-16-4 at both budgets and both seeds (−5.82 and −5.94 at FLOPs 0.20; −2.26 and −3.16 at 0.45) and on ResNet-56 ×5 at 0.20 (−2.88, −4.44). They gain on ResNet-32 at 0.20 (+4.62, +2.66). On WRN-16-4 at 0.20, least-squares compensation alone loses 3.12 and distillation 1.64. Added to FPGM survivors, the four steps give back FPGM's lead over L1 (all − FPGM −0.97, val −0.85, 10k −0.91) [inference].
+- **BN re-estimation is the most consistent single step but small:** +0.21, above L1 on 8 of 12 groups, lower end −0.03.
+- **The levers ran at our code's defaults, untuned:** the distillation weight and temperature, the warmup share, and the least-squares refit's calibration batches. Papers with short recoveries tune these per setting.
+
+**Not supported by this section:**
+- tuned levers;
+- any ImageNet claim;
+- the levers at 100 epochs;
+- any reading of §499's or §500's 1-epoch rows without the schedule caveat;
+- least-squares compensation as a cheap reward (it was tested here as a recovery step only).
+
+**Next.**
+- **Step B is not proposed.** By the registered rule, a GAP-SMALL result does not take the ImageNet pilot to Ido. On CIFAR, the field's cheap steps do not move a 5-epoch recovery measurably toward a 100-epoch one, so a short ImageNet recovery would need its own reason. A matched-budget cost result (§458) is still the only form in which a short recovery is publishable.
+- [D] Short recoveries registered from now use the per-batch cosine (`warmcos`). A recovery that ends at its peak rate is a defect, not a regime. Comparisons pair cells on the same schedule, so §499's and §500's recorded 1-epoch cells are never paired with a `warmcos` cell.
+- **A candidate, at science's priority behind the agent program:** §499's 1-epoch block re-read under `warmcos`. Does the choice of filters still matter at 1 epoch once the rate decays?
+
+Next §504.
