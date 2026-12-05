@@ -431,7 +431,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Least-squares compensation of the reading layer, as a recovery step or a cheap reward | Open (5 Dec): rejected once on memorised val and one seed | §126 |
 | A search control with no RL (CEM); the walk with a rule-relative reward | Planned 8 Oct, never run | `docs/LEARNING_PROGRAM_OCT8.md` §3 |
 | Pretraining the encoder on many networks (the BERT paper's idea) | Never tried | §16, §344, §422 |
-| A finer damage curve for the threshold rule (`SPECTRA_ALLOC_CURVE_KEEPS`, twelve keeps instead of four) | Registered 5 Dec (queue row FINE), no code change | no ledger section yet |
+| A finer damage curve for the threshold rule (`SPECTRA_ALLOC_CURVE_KEEPS`, twelve keeps instead of four) | Rejected (5 Dec): OPEN, +0.13 [−0.10, +0.36], val +0.04; the four-keep rule stays the bar | §502 |
 
 ---
 

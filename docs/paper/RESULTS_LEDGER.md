@@ -15336,4 +15336,36 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 
 **Next.** At short recovery the bar for choosing filters is FPGM, about +0.5 above L1 over two seeds, and five other criteria, two on weights (L2, BN scale) and three on data, do not reach it. A learned filter-level selector would have to beat FPGM in a regime where every hand-made data signal we tried made things worse. The filter level's demonstrated value so far is that the choice matters when recovery is short and that a fixed redundancy criterion captures it, not that per-filter decisions from data beat the rule. Further selector screens wait for Gilad's reading of the 4 Dec documents.
 
-Next §502.
+---
+## 502. (FINE: queue row FINE, registered 5 Dec 15:32 IST (commit eb28b50) before any FINE script or job, under Ido's standing GO; no code change (the key `SPECTRA_ALLOC_CURVE_KEEPS` exists since v30 and is not a contract key); submit `s5dec_fine_submit.py` 5be11fff and reader `s5dec_fine_read.py` f76d0ad7 stamped with the reader's dry test before any job (981e7d0); smoke 25146692 read by hand, gate PASS 15:53 (1290f9c); 25 jobs 25146692-25146720, all COMPLETED by 17:14 IST with no preemption; read 17:15; output `scratch_audit/s5dec_fine_read_out.txt`) — **A finer damage curve does not make a measurably stronger rule. Measuring every group at twelve keeps (0.9 to 0.1, a superset of the default four) instead of four, with everything else as §492's rarF cells, is TEST 5k +0.13 [−0.10, +0.36] over the 12 groups of FILT's six networks at FLOPs 0.20 and 0.45, seeds 47 and 48 (val +0.04 [−0.12, +0.20], 10k +0.08 [−0.07, +0.25]; 9 of 12 groups above): OPEN by the registered rule, with val and 10k near zero. REPRO-EXACT.** PRELIM.
+
+**Question.** The threshold rule of record (rarF: sens_thresh, BN re-estimated on 8 batches, FLOPs budget) reads each group's damage at four keeps (0.75, 0.5, 0.25, 0.1) and picks each group's keep on that grid by one global threshold before the landing bisection. Does a finer grid make a stronger rule, and so a higher bar for the agent (plan step 3 of 4 Dec; never tested)?
+
+**Method (registered).** §492's rarF cells (DCONF arms r47 and r48) on FILT's six networks at FLOPs 0.20 and 0.45, re-run from each cell's logged `SPECTRA_* env:` line on tree_v50 with only the repo, job name, nice and `SPECTRA_ALLOC_CURVE_KEEPS=0.9,0.8,0.75,0.7,0.6,0.5,0.4,0.33,0.25,0.2,0.15,0.1` changed (the same 0.1 floor): 24 cells, paired with their recorded cells. Reproduction: the recorded cell 25088646 re-run on tree_v50 with the key unset equals it (TEST 0.392200, val 0.402200). Call: fine − default, TEST 5k, the mean of the two seeds per (network, budget) group, 12 groups, bootstrap over networks: FINER-HELPS at +0.30 or more with the lower end above 0, FINER-HURTS at −0.30 or less with the upper end below 0, FINER-SAME if the interval lies inside ±0.30, OPEN otherwise.
+
+| Network, FLOPs | Fine − default, TEST 5k | val | 10k | Params kept, default / fine |
+|---|---|---|---|---|
+| ResNet-56 ×5 CIFAR-100, 0.20 | +0.66 | −0.11 | +0.27 | 0.194 / 0.183 |
+| ResNet-56 ×5 CIFAR-100, 0.45 | +0.33 | +0.02 | +0.17 | 0.559 / 0.564 |
+| ResNet-56 ×14 CIFAR-100, 0.20 | +0.04 | −0.09 | −0.02 | 0.274 / 0.283 |
+| ResNet-56 ×14 CIFAR-100, 0.45 | +0.02 | −0.47 | −0.22 | 0.662 / 0.658 |
+| ResNet-32 CIFAR-100, 0.20 | −0.23 | −0.21 | −0.22 | 0.343 / 0.324 |
+| ResNet-32 CIFAR-100, 0.45 | +0.07 | +0.25 | +0.16 | 0.708 / 0.689 |
+| ResNet-20 ×12 CIFAR-10, 0.20 | −0.68 | −0.12 | −0.40 | 0.271 / 0.271 |
+| ResNet-20 ×12 CIFAR-10, 0.45 | +0.22 | +0.27 | +0.24 | 0.561 / 0.589 |
+| WRN-16-4 CIFAR-100, 0.20 | +0.76 | +0.73 | +0.74 | 0.286 / 0.284 |
+| WRN-16-4 CIFAR-100, 0.45 | +0.36 | +0.00 | +0.18 | 0.560 / 0.554 |
+| MobileNetV2 ×1.4 CIFAR-10, 0.20 | +0.07 | +0.02 | +0.04 | 0.170 / 0.171 |
+| MobileNetV2 ×1.4 CIFAR-10, 0.45 | −0.11 | +0.16 | +0.03 | 0.424 / 0.428 |
+| **Mean over 12 groups (the call)** | **+0.13** [−0.10, +0.36] | +0.04 [−0.12, +0.20] | +0.08 [−0.07, +0.25] | |
+
+**Reported beside.**
+- **FLOPs land identically** (every pair within 0.002 of each other); params differ by at most 0.03 either way, so the comparison is at equal FLOPs with params beside.
+- **The grid changes the plans:** on the smoke's network at FLOPs 0.20 the median group keep moves from 0.23 to 0.20 and the largest from 0.68 to 0.75 (gate file), yet the outcome moves little.
+- **Only WRN-16-4 at FLOPs 0.20 agrees on all three halves** (+0.76, val +0.73, 10k +0.74). Elsewhere TEST 5k and val often disagree in sign, the pattern of noise around zero [inference].
+
+**Not supported by this section:** a finer grid at equal params, at other budgets or on other networks; a finer grid for the agent's own measurement (the agent reads the same probe); any change to the bar.
+
+**Next.** The rule's grid resolution is not a lever: the strongest rule stays the bar as registered, and the agent cannot claim room from a coarse rule. The four-keep default stays in every registered cell.
+
+Next §503.
