@@ -711,3 +711,45 @@ The names T1 and T2 were used twice. In §6 (October) they are two early agents.
 | **Design 1, Design 2 (26 Nov scan)** | The two designs of `docs/paper/lit/LIT_DRL_PRUNING_FIELD_26NOV.md`: the reward ladder (LADDER, LADDER-20) and the same-network agent (SAMENET). | §472, §474, §480 |
 | **D7-3** | The sealed read's held direction: Ido decides whether to run the final agent as registered or wait for C2-RT's calls. | queue row SEALED |
 | **Think Tank** | Ido's page of candidate ideas and tracks (an Artifact), from which several of this week's rows came. | 21–23 Nov |
+
+## 12. 1 to 5 Dec: removing whole blocks, the filter level, and short recovery (added 5 Dec)
+
+### 12.1 Studies and results
+
+| Term | Meaning | First appears |
+|---|---|---|
+| **VGG-RE** | The pruned VGG-16-BN network that stayed at chance in §481, recovered again with other seeds. It recovers under one seed of three, so that plan is fragile, not broken (PLAN-FRAGILE). | §482 |
+| **DPK** | C2-RT's deep-budget training recipe, trained on T1's catalog instead of SW's. Still behind the strongest rule. | §483 |
+| **DEPTH** | Removing whole residual blocks first and then narrowing the rest with the strongest rule. One fixed share is level with the rule alone. It helps thin ResNets and hurts ResNet-20 ×12 and MobileNetV2. | §484 |
+| **UNI** | The menu agent trained on both catalogs (88 networks). Level with the strongest rule. | §485 |
+| **DEPTH-AG** | A frozen agent that chooses each network's depth share (none, 0.25 or 0.50 of the FLOPs cut taken as whole blocks). Level with the rule alone, and no better than a rule keyed on block type. | §486 |
+| **TWO-B** | A FLOPs budget and a params budget at once. The agent does not beat the rule tilted to both. | §487 |
+| **FAMROOM** | How much a per-network choice beats a rule keyed on the network's family. Under +0.30 in every slice. | §488 |
+| **DGATE** | A gate on the accuracy measured right after the cut, meant to keep depth's gains and skip its losses. It does not work. | §489 |
+| **WBLK** | Choosing per network which blocks to remove, against one order for all networks. No room. | §490 |
+| **COMBO** | Whether the small per-network gains add up when every option is offered at once. They do not. | §491 |
+| **DRULE, DCONF** | DRULE is the depth rule fixed in advance. On networks with identity residual blocks it takes half the FLOPs cut as whole blocks, shallowest first, and uses the strongest rule alone elsewhere. DCONF tested it on 12 networks never used, at two seeds. DRULE beats the strongest single rule by +1.02, and so does the frozen depth-aware agent (+0.99), but the agent does no more than DRULE. DCONF's r47 and r48 arms (the rule at seeds 47 and 48) are the base cells that FILT and every later filter study re-run. | §492 |
+| **DRUN** | Measured GPU speed. At the same FLOPs, the depth rule's networks run 1.27× faster than the width rule's. | §493 |
+| **WREG** | A planted-reward test of the learner. The learner is limited by capacity or optimisation, not by reward noise, and a weighted-regression update does not help it. | §494 |
+| **DLIT** | The depth rule at the literature's own FLOPs points on standard-width ResNets. It loses to the width rule there. | §495 |
+| **FILT** | Which filters are cut, after the full recovery: random, L1, L2, FPGM and BN scale at the strongest rule's widths on six networks never used. The choice matters, since random loses, but nothing beats L1. | §496 |
+| **LATADD** | On the RTX 4090, latency adds up over a network's layers, not over its FLOPs. A per-layer latency table orders networks by speed. | §497 |
+| **WCOND** | Does depth's gain depend on width? No call: the rule alone cannot reach FLOPs 0.20 on the four networks with 3-channel first stages. | §498 |
+| **FSHORT** | FILT's criteria after a short recovery of 1 or 5 epochs. At 5 epochs FPGM beats L1 (+0.57). The 1-epoch numbers ran at a learning rate that never decayed (see §503). | §499 |
+| **FSEL** | Selectors that score channels from data (Taylor on training batches; the measured loss rise when one channel is removed). Both are behind FPGM. | §500 |
+| **RSEL** | A data-driven redundancy selector: remove first the channel the others predict best. Behind FPGM. Pooled over two seeds, FPGM leads L1 by +0.54 at 5 epochs. | §501 |
+| **FINE** | The rule's damage curve read at twelve keep levels instead of four. Not a stronger rule (+0.13, OPEN). | §502 |
+| **SRL** | The cheap steps the field uses to shorten recovery: a per-batch cosine, BN re-estimation, least-squares compensation, distillation, and FPGM survivors. At 5 epochs none of them alone, and not all of them together, closes the gap to a 100-epoch recovery (GAP-SMALL). | §503 |
+| **F1W** | FSHORT's 1-epoch filter study run again with a decaying learning rate. | queue row F1W, 5 Dec |
+
+### 12.2 Procedures and code
+
+| Term | Meaning | First appears |
+|---|---|---|
+| **FILT's six networks** | The six networks never used for training on which every filter and short-recovery study of 4–5 Dec runs: ResNet-56 ×5 and ×14 on CIFAR-100, ResNet-32 on CIFAR-100, ResNet-20 ×12 on CIFAR-10, WRN-16-4 on CIFAR-100 and MobileNetV2 ×1.4 on CIFAR-10. Each is read at FLOPs 0.20 and 0.45 (12 groups). | §496 |
+| **SPECTRA_CUT_IMPORTANCE** | Which filters a cut removes inside a group: L1 by default, or random, l2, fpgm, bn_scale, taylor, measured or the redundancy selector. The widths stay the rule's. | §496 |
+| **The per-epoch schedule defect** | The final fine-tune steps its cosine learning-rate schedule once per epoch. A 1-epoch recovery therefore runs every batch at the peak rate, and a 5-epoch one ends at a tenth of it. Harmless at 100 epochs. Fixed by `warmcos`. | §503 |
+| **warmcos (final fine-tune)** | `SPECTRA_EVAL_FINAL_FT_SCHEDULE=warmcos`: a short warmup, then a cosine stepped every batch down to zero. Every short recovery registered since 5 Dec uses it. (Not the September per-cut "warmcos" arms of §129.) | §503 |
+| **REPRO-EXACT** | A recorded cell re-run on a new code tree gives the same TEST, val and origin to 1e-9, so the new tree cannot move a comparison. | §496 onwards |
+| **GAP-THIRD / GAP-SMALL** | SRL's main call. The share of the gap between a 5-epoch and a 100-epoch recovery that the cheap steps close: at least a third (GAP-THIRD) or clearly under it (GAP-SMALL). | §503 |
+| **FILTER-ROOM / NO-FILTER-ROOM** | Whether the best filter criterion per network, picked on val, beats L1 by at least +0.30 with its interval above 0. | §499 |
