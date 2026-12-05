@@ -15512,4 +15512,58 @@ PRELIM.
 - Gilad's equilibrium stays a yardstick (utility under a price), and the per-dataset size rule joins the training-free bars for any size claim.
 - The remaining options are re-ranked after F1W (the 1-epoch filter study with a decaying rate).
 
-Next §505.
+---
+## 505. (F1W: queue row F1W, registered 5 Dec 19:08 IST (commit d069d5a) before any F1W script or job, under Ido's standing GO (idle GPUs) and Gilad's filter-level direction; no code change (tree_v50). Submit `s5dec_f1w_submit.py` 1db1f585 and reader `s5dec_f1w_read.py` 7df5c9ad, stamped with the reader's dry test before any job (579d46f; the dry test reproduced §499's numbers exactly). Smokes 25149772 and 25149773 read by hand, gate PASS (ca0d4ed). 73 jobs 25149772–25149875, all COMPLETED by 20:03 IST with no preemption; read 20:07; output `scratch_audit/s5dec_f1w_read_out.txt`) — **With a learning rate that decays inside the single epoch, which filters are cut still matters at 1 epoch, by about a third of what §499 reported. Picking the best known criterion per network on val beats L1 by TEST 5k +1.82 [+0.45, +3.35] over 12 groups (seed 47): FILTER-ROOM; §499 read +5.91 under the schedule defect of §503. FPGM beats L1 by +1.67 [+0.86, +2.63] over 24 groups at seeds 47 and 48 (val +1.46, 10k +1.56): FPGM-AHEAD. REPRO-EXACT.** PRELIM.
+
+**Question.** §503 found that a 1-epoch recovery under the default schedule never lowers its learning rate, so §499's and §500's 1-epoch cells measured that defect. With the rate decaying inside the epoch, does the choice of filters still matter at 1 epoch, and does FPGM still beat L1 there? The answer bears on Gilad's filter-level direction: where does a filter selector have room?
+
+**Method (registered).**
+- **Cells:** §492's rarF cells on FILT's six networks at FLOPs 0.20 and 0.45, re-run from each logged env line on tree_v50 with 1 epoch of final fine-tune and a per-batch cosine (`warmcos`, warmup 0.05). Random, FPGM, L2 and BN scale at seed 47 (48 cells); L1 and FPGM at seed 48 (24). L1 at seed 47 is SRL's sched cells (§503): the same tree, keys and seed.
+- **Reproduction:** SRL's sched cell on ResNet-56 ×5 C100 at FLOPs 0.20 equals it (TEST 0.1444, val 0.1434).
+- **Every call cell landed within 0.011 of its FLOPs target.**
+- **Calls:**
+  1. FSHORT's call at seed 47: per group, the criterion with the best val (ties to L1), its TEST 5k minus L1's.
+  2. FPGM minus L1 pooled over seeds 47 and 48, at ±0.30 with the interval's end.
+
+**Each criterion minus L1, by recovery** (TEST 5k [95 % over networks]; val; 10k; seed 47 unless said):
+
+| Criterion | 1 epoch, decaying rate (this section) | 1 epoch, rate never decaying (§499) | 5 epochs (§499; seeds 47 and 48 for FPGM, §501) | 100 epochs (§496, seed 47) |
+|---|---|---|---|---|
+| Random | −6.48 [−9.54, −3.47]; −6.32; −6.40 | −4.91 | −3.10 | −0.69 |
+| FPGM, seed 47 | +1.07 [+0.41, +2.02]; +0.99; +1.03 | +1.87 | +0.57 | −0.28 |
+| FPGM, seeds 47 and 48 (call 2) | **+1.67 [+0.86, +2.63]**; +1.46; +1.56 | — | +0.54 [+0.19, +1.01] | — |
+| L2 | +1.00 [−1.17, +3.35]; +0.62; +0.81 | −0.26 | +0.27 | +0.12 |
+| BN scale | −8.13 [−13.29, −3.43]; −7.98; −8.06 | −0.87 | −4.11 | −0.76 |
+| Best per group, picked on val (call 1) | **+1.82 [+0.45, +3.35]** (FPGM 5, L1 3, L2 3, BN scale 1) | +5.91 | +0.63 | +0.02 |
+| L1's own change from the unpruned network | −22.24 | −37.62 | −11.89 | −5.74 |
+
+**Reported beside.**
+- **The choice matters more the shorter the recovery,** and the ordering is now monotone:
+  - random minus L1: −0.69 at 100 epochs, −3.10 at 5 and −6.48 at 1;
+  - FPGM minus L1: −0.28, +0.54 (two seeds) and +1.67 (two seeds).
+  
+  §499 drew the same conclusion from 1-epoch cells that never lowered their rate. It survives the fix, at about a third of the size.
+- **FPGM is above L1 in 11 of 12 groups at each seed.**
+  - Its two largest gains are ResNet-56 ×14 at FLOPs 0.20 (+6.14 and +2.90) and ResNet-32 at 0.20 at seed 48 (+13.02, against +0.44 at seed 47). Single 1-epoch cells still swing by several points between seeds.
+  - It is below L1 only on ResNet-20 ×12 at 0.45 (−0.62, −0.30).
+- **The room picked on val is carried by three groups:**
+  - L2 on ResNet-32 at 0.20 (+9.14);
+  - L2 on ResNet-56 ×14 at 0.20 (+7.12);
+  - FPGM on ResNet-20 ×12 at 0.20 (+3.04).
+  
+  Elsewhere the pick gains under one point.
+- **BN scale collapses** (−8.13), as at 5 epochs.
+- **SRL's five steps at 1 epoch** (the per-batch cosine is on both sides) are +1.23 [−1.69, +5.25] over L1: once the rate decays, the other steps add little at 1 epoch.
+
+**Not supported by this section:**
+- a learned or data-driven selector at 1 epoch with the rate decaying (FSEL's 1-epoch cells ran under the defect);
+- the room above FPGM;
+- other budgets or networks;
+- any 1-epoch number of §499 or §500 without §503's caveat.
+
+**Next.**
+- **The draft's 1-epoch row is replaced by these numbers.** §499's call stands as registered and is reported with its caveat.
+- **For a filter-level agent, the bar at short recovery is FPGM:** +1.67 over L1 at 1 epoch and +0.54 at 5.
+- **Any learned selector is read against FPGM at the same schedule.**
+
+Next §506.

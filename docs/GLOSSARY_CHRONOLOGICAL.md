@@ -740,7 +740,7 @@ The names T1 and T2 were used twice. In §6 (October) they are two early agents.
 | **RSEL** | A data-driven redundancy selector: remove first the channel the others predict best. Behind FPGM. Pooled over two seeds, FPGM leads L1 by +0.54 at 5 epochs. | §501 |
 | **FINE** | The rule's damage curve read at twelve keep levels instead of four. Not a stronger rule (+0.13, OPEN). | §502 |
 | **SRL** | The cheap steps the field uses to shorten recovery: a per-batch cosine, BN re-estimation, least-squares compensation, distillation, and FPGM survivors. At 5 epochs none of them alone, and not all of them together, closes the gap to a 100-epoch recovery (GAP-SMALL). | §503 |
-| **F1W** | FSHORT's 1-epoch filter study run again with a decaying learning rate. | queue row F1W, 5 Dec |
+| **F1W** | FSHORT's 1-epoch filter study run again with a decaying learning rate. The choice of filters still matters at 1 epoch: FPGM beats L1 by +1.67 over two seeds, and the best criterion per network by +1.82 (not +5.91). | §505 |
 
 ### 12.2 Procedures and code
 
