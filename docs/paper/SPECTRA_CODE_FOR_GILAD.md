@@ -424,7 +424,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Filter-level information and decisions (the 4 December direction) | Open | no ledger section yet |
 | A wider menu (LAMP, global magnitude) with network-level features | Open | §442 |
 | A width condition for depth (thin against standard width) | Open | §492, §495 |
-| A NEON-style accuracy-tolerance agent that chooses how far to prune | Open | §423, §467, §468 |
+| A NEON-style accuracy-tolerance agent that chooses how far to prune | Open, with little room above a common size per dataset on the labels on file (+0.50 ceiling, §504) | §423, §467, §468, §504 |
 | Iterative (multi-shot) cuts with short recoveries between them | Open | §411; the walk era |
 | The sealed once-only read of the final agent | Registered, held | queue row SEALED |
 | Keeping the residual streams whole (`inner`) in the rule menu | Open (5 Dec): dropped on a recipe-confounded comparison, never in a later menu | §162, §321, §372 |
@@ -433,6 +433,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Pretraining the encoder on many networks (the BERT paper's idea) | Never tried | §16, §344, §422 |
 | A finer damage curve for the threshold rule (`SPECTRA_ALLOC_CURVE_KEEPS`, twelve keeps instead of four) | Rejected (5 Dec): OPEN, +0.13 [−0.10, +0.36], val +0.04; the four-keep rule stays the bar | §502 |
 | The field's cheap recovery steps for a short recovery: a per-batch cosine (`SPECTRA_EVAL_FINAL_FT_SCHEDULE=warmcos`), BN re-estimation after each cut (`SPECTRA_FT_BN_RECAL`), distillation (`SPECTRA_EVAL_FINAL_FT_KD`), with FPGM survivors | Rejected as a way to shorten recovery (5 Dec): together −0.43 [−2.20, +1.04] over L1 at 5 epochs, a share of −0.07 of the gap to 100 epochs (GAP-SMALL). The per-batch cosine is adopted for every short recovery: the default never lowered the rate in a 1-epoch recovery (+15.38 at 1 epoch) | §503 |
+| A chooser learned across networks for each network's size under a price and for its depth share (the 5 Dec core-model scan's first option) | Rejected as a flagship (5 Dec): all four calls LEVEL; size +0.21 over a common size per dataset, whose per-network room is +0.50; depth −0.13 against the width-conditioned depth rule, room +0.11 | §504 |
 
 ---
 

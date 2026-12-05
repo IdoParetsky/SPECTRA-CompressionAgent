@@ -15442,4 +15442,74 @@ The bundles' own d/d0 in range are 0.509 (residual) and 0.575 (blending), §475.
 - [D] Short recoveries registered from now use the per-batch cosine (`warmcos`). A recovery that ends at its peak rate is a defect, not a regime. Comparisons pair cells on the same schedule, so §499's and §500's recorded 1-epoch cells are never paired with a `warmcos` cell.
 - **A candidate, at science's priority behind the agent program:** §499's 1-epoch block re-read under `warmcos`. Does the choice of filters still matter at 1 epoch once the rate decays?
 
-Next §504.
+---
+## 504. (META-0: queue row META-0, registered 5 Dec 19:20 IST (commit 947e181) before any chooser was compared on any outcome, under Ido's standing GO and Gilad's 23 Nov equilibrium request; experiment 0.1 of the 5 Dec core-model scan; zero GPU, read-only, login node. The export and analysis were drafted by the development agent before the row and run only on permuted, planted and synthetic labels. Science reviewed them (every fit, rule, lookup and chooser selection reads val or the cut-time read). Exporter `_meta0_export.py` 95a6c555, analysis `_meta0_analysis.py` 39431985, driver `_meta0_run.sh` e38fded2, tables md5 ec34f67f (size) and 1a92a69a (depth), stamped before the read (ca0d4ed). Read 19:22–19:27 IST with `--real --registered 947e181`; outputs `scratch_audit/_meta0_out_real_size.txt` and `_meta0_out_real_depth.txt`; no Gaussian-process fit fell back) — **A chooser learned across networks does not choose each network's size, or whether to remove whole blocks, better than training-free rules keyed on one obvious attribute. All four calls are LEVEL, and both reproductions are exact.**
+- **Size:** the learned chooser minus the strongest training-free rule is +0.21 [−0.04, +0.48] utility points TEST 5k over 55 networks in 10 families (families resampled [−0.21, +0.66]; val +0.24, 10k +0.23).
+  - The rule that wins in every fold is a common size per dataset.
+  - Above it, each network's own val choice (an in-sample ceiling) gains only +0.50. So most of the per-network room of §466 and §468, measured against one common size, is a dataset effect that a fixed rule takes.
+- **Depth:** the learned chooser minus the width-conditioned depth rule is −0.13 [−0.26, −0.01] over 133 contexts (families [−0.69, +0.08]). The ceiling above that rule is +0.11.
+
+PRELIM.
+
+**Question.** Every plan agent so far is handed each network's size and learns how to split the cut, where the sensitivity rule is strong. NEON's agent chose how far to compress each network. The record holds labels for two such per-network decisions: the FLOPs size under a price (§466, §468; Gilad's equilibrium) and the depth share (§484–§498). Does a chooser fitted on other families pick them better than the strongest training-free rules, and better than copying the nearest training network? This was the 5 Dec core-model scan's first-ranked option, tested on labels already on file before any GPU.
+
+**Method (registered; full text in the queue row).**
+- **Size:** 55 networks (46 of the SW catalog and §466's 9 held-out CIFAR-100 networks; 10 families), each recovered for 100 epochs at seven FLOPs sizes (0.70 to 0.15). The utility of a size is the TEST 5k change plus a price per halving of FLOPs (§459's form), averaged over §468's prices 1.06, 1.74 and 2.49.
+- **Depth:** 133 contexts of 69 networks (5 families) at FLOPs 0.20 or 0.45, each recovered both with the rule alone and with half the cut taken as whole blocks.
+- **The bar:** per fold, the best of several training-free rules on the training networks' val.
+  - Size: one common size; a common size per dataset; the median-utility common size; the cut-time choice.
+  - Depth: the rule alone; DRULE; the width-conditioned rule DW (blocks only on BasicBlock or WideBasic networks whose first stage has at most 10 channels); blocks everywhere.
+- **The learned choosers,** fitted leave-family-out: the nearest-network lookup, and ridge, k-nearest, boosted trees and a Gaussian process, each on §468's eight features and on a wider set of cut-time reads.
+- **The composite chooser,** for each held-out family, is the learner with the best val on the other folds' held-out networks: SEL9 includes the lookup, SEL8 does not.
+- **Calls:**
+  - (ii) SEL9 − BAR: LEARNED-AHEAD needs a mean of at least +0.50, the 95 % interval above 0 with networks resampled and again with families resampled, and a sign test over networks.
+  - (i) SEL8 − LOOKUP: the same at +0.30, and only if SEL8 also clears (ii).
+- **No call unless** §468's call rows and §492's C1 reproduce exactly.
+
+| Call | Comparison | TEST 5k [95 %, networks] | [95 %, families] | val | 10k | Networks above / below | Call |
+|---|---|---|---|---|---|---|---|
+| S-ii | Learned chooser (boosted trees in 10 of 10 folds) − the bar (a common size per dataset in 10 of 10) | +0.21 [−0.04, +0.48] | [−0.21, +0.66] | +0.24 | +0.23 | 31 / 20 (p 0.16) | **LEVEL** |
+| S-i | Learner − the nearest-network lookup | +0.63 [−0.01, +1.49] | [−0.14, +2.51] | +0.63 | +0.63 | 26 / 20 | **LEVEL** (gate not met) |
+| D-ii | Learned chooser (the lookup in 4 folds, a Gaussian process in 1) − the bar (DW in 5 of 5) | −0.13 [−0.26, −0.01] | [−0.69, +0.08] | −0.15 | −0.14 | 7 / 19 (p 0.03) | **LEVEL** |
+| D-i | Learner − the nearest-network lookup | −0.03 [−0.11, +0.05] | [−0.31, +0.15] | −0.05 | −0.04 | 15 / 9 | **LEVEL** (gate not met) |
+
+**Reproductions.**
+- Size: §468's three call rows on its own protocol (+2.21 [−1.13, +5.65], −0.59 [−1.16, −0.03], ceiling +3.52 [+0.96, +6.21]): REPRO-EXACT.
+- Depth: §492's C1 (DRULE − the rule alone on its 24 contexts, +1.020 [+0.242, +1.908]): REPRO-EXACT.
+
+**Reported beside (TEST 5k; no call).**
+- **The bar takes the size room.**
+  - One common size is −0.82 [−1.26, −0.44] below the common size per dataset, and the cut-time choice is −1.45.
+  - Each network's own val choice is only +0.50 [+0.28, +0.77] above the per-dataset rule (in-sample on val; never a chooser). §468 measured +3.52 against one common size.
+  - The rule sends CIFAR-10 networks small and CIFAR-100 networks large. At price 1.74 it chooses 0.20 for 19 of 23 CIFAR-10 networks and 0.70 for all 32 CIFAR-100 networks.
+- **Where the size room is.**
+  - The four thin ResNets: learned − bar +2.19 [+0.91, +3.46] against a ceiling of +2.38. The lookup, which copies a neighbour's size, is −6.57 there.
+  - The two VGG-BNs: −2.46. The learner sends them to 0.15, where the rule keeps 0.70.
+  - Without the four thin ResNets (51 networks): +0.05 [−0.16, +0.26] against a ceiling of +0.36.
+  - By price: +0.77 [+0.26, +1.42] at 2.49 (ceiling +1.12); −0.11 at 1.74; −0.03 at 1.06.
+  - On §457's linear form: +0.25 [−0.01, +0.54] (ceiling +0.70).
+- **Single learners (not the registered chooser):**
+  - boosted trees on the wider features +0.32 [+0.11, +0.55] (families [+0.02, +0.77]; 33 / 18);
+  - k-nearest on the eight +0.27 [+0.08, +0.51];
+  - the lookup alone −0.42 [−1.11, +0.11].
+  
+  Picking the best single learner after the read would be choosing on TEST.
+- **Depth.**
+  - The rule alone is −0.75 [−1.11, −0.44] below DW, DRULE −0.08, and blocks everywhere −0.21.
+  - Held-out MobileNetV2 (16 contexts): the learner, which never saw an inverted-residual network, is −0.93 [−1.29, −0.56]. The rules were written with MobileNetV2 in view.
+  - With one network held out at a time (its family in training): learned − DW +0.09 [+0.01, +0.17] against a ceiling of +0.11. With the family in view, a learner takes the little there is.
+  - With checkpoint sources held out, the bar is the rule alone in one of 3 folds, and the learner is −0.16 [−0.27, −0.06].
+
+**Not supported by this section:**
+- a learned size or depth chooser on networks never read before (every outcome here was read in §466–§498);
+- prices above 2.49;
+- a tabular foundation model (none is installed; the Gaussian process stood in);
+- any claim about the plan agent's split.
+
+**Next.**
+- Registered in the row: the per-network size stays a measured ceiling, and no size agent is proposed from these labels; the depth decision stays a rule finding (§492, §498).
+- [D] The core-model scan's first-ranked option, a meta-decision agent for the size under a price, is not supported as a flagship. Its room above a per-dataset rule is +0.50 at most on these labels, and it sits in one family and at the highest price.
+- Gilad's equilibrium stays a yardstick (utility under a price), and the per-dataset size rule joins the training-free bars for any size claim.
+- The remaining options are re-ranked after F1W (the 1-epoch filter study with a decaying rate).
+
+Next §505.

@@ -2,7 +2,7 @@
 
 **For** Dr. Gilad Katz, at his request at the 1:1 of 4 December 2026: "a results document from the beginning to the end: all the versions and the ideas".
 **About** Ido Paretsky's MSc thesis (Ben-Gurion University). SPECTRA (Structured Pruning & Efficient CNN Training Reinforcement Agent) is a deep-RL agent for structured CNN pruning. It is trained once, offline, on many networks, then frozen and applied to networks it never saw. It extends NEON (Hirsch & Katz, *Information Sciences* 2022), which did this for dense networks.
-**Status: every number below is PRELIM.** No table is locked. Compiled on 4 December 2026 from the project's records; nothing new was run for it. Updated on 5 December with Section 8, a second look at the August–October decisions, and with §503 (the field's cheap recovery steps do not shorten recovery on our pool) in that section's table. Companion: [SPECTRA_CODE_FOR_GILAD.md](SPECTRA_CODE_FOR_GILAD.md), the code and its history.
+**Status: every number below is PRELIM.** No table is locked. Compiled on 4 December 2026 from the project's records; nothing new was run for it. Updated on 5 December with Section 8, a second look at the August–October decisions, and with §503 (the field's cheap recovery steps do not shorten recovery on our pool) and §504 (a chooser learned across networks picks the size or the depth share no better than simple rules) in that section's table. Companion: [SPECTRA_CODE_FOR_GILAD.md](SPECTRA_CODE_FOR_GILAD.md), the code and its history.
 
 ## 1. Read first
 
@@ -704,7 +704,7 @@ On 5 December the August–9 October record was re-read in full (proposal, BERT 
 | A search control with no RL (CEM) | Planned 8 Oct, beside the agent | Never run | Separates a weak learner from a small room |
 | NEON's reward | Every NEON-reward arm, Aug–Sep | Run where the tolerance never binds; our code follows NEON's code, not the paper's equation | Never tested in its regime |
 | Multi-shot with an agent | §411 | The agent was never trained on already-pruned networks | Agent part untested |
-| The size of each network's cut | A fixed target since October | NEON's agent learned exactly this; ours learns the split, where the rule is strong | Measured room on unseen networks (ceiling +3.52, §468); your equilibrium request |
+| The size of each network's cut | A fixed target since October | NEON's agent learned exactly this; ours learns the split, where the rule is strong | Room against one common size (ceiling +3.52, §468), but only +0.50 against a common size per dataset, and a chooser learned across networks is level with that rule (+0.21, §504); your equilibrium request |
 
 ---
 
