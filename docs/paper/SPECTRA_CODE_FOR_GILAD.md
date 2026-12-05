@@ -2,7 +2,7 @@
 
 For Dr. Gilad Katz, who asked at the 1:1 of 4 December 2026 for a document of the code itself: what it does, how it changed and why, which directions were examined, adopted and rejected, and when the "trees" (information and decisions at the level of single filters) were lost and only the "forest" (layer and group summaries) remained.
 
-Compiled on 4 December 2026 from the repository's code, its git history and the project documents cited in each section. Repository: `https://github.com/IdoParetsky/SPECTRA-CompressionAgent`, branch `master`. Paths are relative to its root.
+Compiled on 4 December 2026 from the repository's code, its git history and the project documents cited in each section. Updated on 5 December with a second look at the August–October decisions (Sections 3.5 and 5). Repository: `https://github.com/IdoParetsky/SPECTRA-CompressionAgent`, branch `master`. Paths are relative to its root.
 
 **How to read it.**
 - "§N" is section N of the results ledger, `docs/paper/RESULTS_LEDGER.md`. Accuracy changes are in points of top-1 accuracy on the TEST half of the test set (5,000 images, "TEST 5k"), with the validation half ("val") and the full 10,000-image test set ("10k") beside them where the ledger gives them; brackets are 95 % bootstrap intervals. Every number is preliminary.
@@ -239,6 +239,7 @@ On 1 October Gilad asked whether a second agent should decide *which* filters to
 
 - **Closure.** On 3 October the design note recorded: "SPECTRA keeps the L1 group vote; the agent stays an allocation agent; S3, the selection agent, is closed." §219 (6 October) confirmed it: "Keep L1."
 - **Later checks at the agent's own widths, after the 100-epoch recovery.** L1 channels against random channels at the parameter agent's widths: +0.13 at params 0.45 (val +0.02, 10k +0.07) and +0.23 at 0.25 (val +0.24, 10k +0.24), called RANK-SAME (§398). The same architectures trained from scratch with matched compute end level with the inherited weights (§394).
+- **Second look (5 December).** S2's harm call (§192) tested a supervised imitator of a single-channel oracle at a 40-epoch recovery after each cut, not the selection agent S3, whose reinforcement-learning design was never built. The design note's reopening condition, a reward read after batch-norm re-estimation, was met when bn8 became the reward in mid-October (§378–§383). With a short recovery the choice of filters matters and FPGM is the bar (§499–§501), so the question is open again.
 
 ### 3.6 Consequences
 
@@ -408,7 +409,7 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | Removing half the cut as whole blocks, shallowest first, on identity-residual networks | Adopted (3 Dec), thin networks only | §490, §492, §495 |
 | Walk agents with per-step rewards (v1 to v10) | Rejected | §76, §248, §331 |
 | A ranking criterion, or a factored rate-and-ranking head, as the agent's action | Rejected | §95, §97, §102, §107, §137 |
-| A learned filter scorer, and a second agent for filter selection (S3) | Rejected (3–6 Oct) | §191, §192, §219 |
+| A learned filter scorer, and a second agent for filter selection (S3) | Rejected (3–6 Oct); reopened as a question on 5 Dec, because the closure tested a supervised imitator, not the selection agent (Section 3.5) | §191, §192, §219 |
 | NEON's layer replacement on CNN groups; a PCA-generated replacement layer | Rejected | §127, §156–§187 |
 | A cost-denominated action with STOP | Rejected | §135, §200 |
 | One agent for both budget types; an unbounded residual | Rejected | §360, §361 |
@@ -426,6 +427,11 @@ A *planted reward* is a synthetic reward whose best plan is known; it tests the 
 | A NEON-style accuracy-tolerance agent that chooses how far to prune | Open | §423, §467, §468 |
 | Iterative (multi-shot) cuts with short recoveries between them | Open | §411; the walk era |
 | The sealed once-only read of the final agent | Registered, held | queue row SEALED |
+| Keeping the residual streams whole (`inner`) in the rule menu | Open (5 Dec): dropped on a recipe-confounded comparison, never in a later menu | §162, §321, §372 |
+| Least-squares compensation of the reading layer, as a recovery step or a cheap reward | Open (5 Dec): rejected once on memorised val and one seed | §126 |
+| A search control with no RL (CEM); the walk with a rule-relative reward | Planned 8 Oct, never run | `docs/LEARNING_PROGRAM_OCT8.md` §3 |
+| Pretraining the encoder on many networks (the BERT paper's idea) | Never tried | §16, §344, §422 |
+| A finer damage curve for the threshold rule (`SPECTRA_ALLOC_CURVE_KEEPS`, twelve keeps instead of four) | Registered 5 Dec (queue row FINE), no code change | no ledger section yet |
 
 ---
 

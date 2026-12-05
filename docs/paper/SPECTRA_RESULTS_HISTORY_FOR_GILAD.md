@@ -2,7 +2,7 @@
 
 **For** Dr. Gilad Katz, at his request at the 1:1 of 4 December 2026: "a results document from the beginning to the end: all the versions and the ideas".
 **About** Ido Paretsky's MSc thesis (Ben-Gurion University). SPECTRA (Structured Pruning & Efficient CNN Training Reinforcement Agent) is a deep-RL agent for structured CNN pruning. It is trained once, offline, on many networks, then frozen and applied to networks it never saw. It extends NEON (Hirsch & Katz, *Information Sciences* 2022), which did this for dense networks.
-**Status: every number below is PRELIM.** No table is locked. Compiled on 4 December 2026 from the project's records; nothing new was run for it. Companion: [SPECTRA_CODE_FOR_GILAD.md](SPECTRA_CODE_FOR_GILAD.md), the code and its history.
+**Status: every number below is PRELIM.** No table is locked. Compiled on 4 December 2026 from the project's records; nothing new was run for it. Updated on 5 December with Section 8, a second look at the August–October decisions. Companion: [SPECTRA_CODE_FOR_GILAD.md](SPECTRA_CODE_FOR_GILAD.md), the code and its history.
 
 ## 1. Read first
 
@@ -48,6 +48,7 @@
 5. [The literature head-to-head](#5-the-literature-head-to-head)
 6. [Every idea tried](#6-every-idea-tried)
 7. [What is open on 4 December](#7-what-is-open-on-4-december)
+8. [A second look at August to October (5 December)](#8-a-second-look-at-august-to-october-5-december)
 
 ## How to read the numbers
 
@@ -686,6 +687,24 @@ As the records state them, with no new recommendation.
     - later, gentle iterative cuts.
 
     No queue row registers it yet.
+
+## 8. A second look at August to October (5 December)
+
+On 5 December the August–9 October record was re-read in full (proposal, BERT paper, your meetings, NEON, ledger §1–§345, design documents) and checked against the ledger. The overview's update of 5 December gives the reading; this table lists each decision that does not hold up.
+
+| Decision | Closed when, on what | Why the evidence was weak | Status on 5 December |
+|---|---|---|---|
+| A second agent that picks which filters survive (S3, your 1 October question) | 3 Oct, on S2's harm call: −0.87 against a −0.86 bar, one network (§192) | S2 tested a supervised imitator of a one-channel oracle at a 40-epoch per-cut recovery; the RL selector was never built; its reopening condition (a BN-recalibrated reward) was met in mid-October (§378–§383) | Reopened as a question: filter choice matters at short recovery, FPGM +0.54 over L1 pooled (§499–§501) |
+| Which filters are cut, with a short recovery | §188, §219, on the 40-epoch read | FPGM was +1.72 after one epoch on VGG-16 and the lever fired on 3 of 3 networks | Re-found 4 Dec (§499) |
+| Keep residual streams whole on thin networks (`inner`) | §162, +1.50 and +2.10, dismissed against a walk with data augmentation worth about 5 points | Confounded by the recipe; later +0.59 over the params rule at 0.69× its FLOPs (§372) | Never in a later rule menu; to be added beside depth |
+| Least-squares compensation of the reading layer | §126, one seed, memorised val, mild cuts with a fine-tune after each cut | That regime erases compensation | Never re-tested; candidate cheap reward and short-recovery step |
+| Frozen BERT as the encoder ("do not reopen") | §16, 13 Aug | One seed, TEST from training logs; BERT was the kindest arm on the easy network | The encoder is not the bottleneck today (§422, §426); pretraining an encoder on many networks was never tried |
+| CIFAR-100 kept out of training | §210, one network and one seed per arm | "CIFAR-100 never prunes" was mostly memorised validation (§55: −28.4 on val against −7.5 on TEST) | Superseded: most of today's room is on CIFAR-100 (§436) |
+| The step-by-step walk agents | Abandoned 9 Oct | About 20 episodes per network and a noise-dominated step reward; the control that separates the sequence from the signal (the walk with a rule-relative reward) never ran | Abandoned, not refuted |
+| A search control with no RL (CEM) | Planned 8 Oct, beside the agent | Never run | Separates a weak learner from a small room |
+| NEON's reward | Every NEON-reward arm, Aug–Sep | Run where the tolerance never binds; our code follows NEON's code, not the paper's equation | Never tested in its regime |
+| Multi-shot with an agent | §411 | The agent was never trained on already-pruned networks | Agent part untested |
+| The size of each network's cut | A fixed target since October | NEON's agent learned exactly this; ours learns the split, where the rule is strong | Measured room on unseen networks (ceiling +3.52, §468); your equilibrium request |
 
 ---
 
